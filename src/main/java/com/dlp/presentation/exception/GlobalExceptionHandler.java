@@ -1,0 +1,97 @@
+package com.dlp.presentation.exception;
+
+import com.dlp.application.shared.exception.DuplicatePolicyNameException;
+import com.dlp.application.shared.exception.PolicyNotFoundException;
+import com.dlp.presentation.resource.out.ErrorOccurredResource;
+import java.time.Instant;
+import java.util.stream.Collectors;
+import org.springframework.http.HttpStatus;
+import org.springframework.http.converter.HttpMessageNotReadableException;
+import org.springframework.web.bind.MethodArgumentNotValidException;
+import org.springframework.web.bind.annotation.ExceptionHandler;
+import org.springframework.web.bind.annotation.ResponseStatus;
+import org.springframework.web.bind.annotation.RestControllerAdvice;
+
+/**
+ * DLP 表現層全域例外攔截器。
+ * <p>
+ * 統一將應用層業務例外與參數驗證錯誤轉換為標準 {@link ErrorOccurredResource} 格式回傳。
+ */
+@RestControllerAdvice
+public class GlobalExceptionHandler {
+
+    /**
+     * 處理查無防護策略例外，回傳 HTTP 404。
+     *
+     * @param ex 查無策略例外
+     * @return 錯誤回應載體
+     */
+    @ExceptionHandler(PolicyNotFoundException.class)
+    @ResponseStatus(HttpStatus.NOT_FOUND)
+    public ErrorOccurredResource onPolicyMissing(PolicyNotFoundException ex) {
+        return new ErrorOccurredResource("DLP_POLICY_NOT_FOUND", ex.getMessage(), Instant.now());
+    }
+
+    /**
+     * 處理策略名稱重複例外，回傳 HTTP 409。
+     *
+     * @param ex 名稱重複例外
+     * @return 錯誤回應載體
+     */
+    @ExceptionHandler(DuplicatePolicyNameException.class)
+    @ResponseStatus(HttpStatus.CONFLICT)
+    public ErrorOccurredResource onDuplicatePolicy(DuplicatePolicyNameException ex) {
+        return new ErrorOccurredResource("DLP_POLICY_CONFLICT", ex.getMessage(), Instant.now());
+    }
+
+    /**
+     * 處理不合法參數或門檻規則檢核失敗，回傳 HTTP 400。
+     *
+     * @param ex 參數不合法例外
+     * @return 錯誤回應載體
+     */
+    @ExceptionHandler(IllegalArgumentException.class)
+    @ResponseStatus(HttpStatus.BAD_REQUEST)
+    public ErrorOccurredResource onInvalidArgument(IllegalArgumentException ex) {
+        return new ErrorOccurredResource("DLP_INVALID_ARGUMENT", ex.getMessage(), Instant.now());
+    }
+
+    /**
+     * 處理 Bean Validation 欄位驗證失敗，回傳 HTTP 400。
+     *
+     * @param ex 驗證失敗例外
+     * @return 錯誤回應載體
+     */
+    @ExceptionHandler(MethodArgumentNotValidException.class)
+    @ResponseStatus(HttpStatus.BAD_REQUEST)
+    public ErrorOccurredResource onValidationFailed(MethodArgumentNotValidException ex) {
+        String details = ex.getBindingResult().getFieldErrors().stream()
+                .map(err -> err.getField() + ": " + err.getDefaultMessage())
+                .collect(Collectors.joining("; "));
+        return new ErrorOccurredResource("DLP_VALIDATION_FAILED", details, Instant.now());
+    }
+
+    /**
+     * 處理請求 JSON 格式錯誤或非法列舉值解析失敗，回傳 HTTP 400。
+     *
+     * @param ex 訊息無法解析例外
+     * @return 錯誤回應載體
+     */
+    @ExceptionHandler(HttpMessageNotReadableException.class)
+    @ResponseStatus(HttpStatus.BAD_REQUEST)
+    public ErrorOccurredResource onUnreadablePayload(HttpMessageNotReadableException ex) {
+        return new ErrorOccurredResource("DLP_MALFORMED_REQUEST", "Invalid JSON payload or field value", Instant.now());
+    }
+
+    /**
+     * 處理尚未配置外部可逆保護（KMS）適配器之情況，回傳 HTTP 501。
+     *
+     * @param ex 未支援操作例外
+     * @return 錯誤回應載體
+     */
+    @ExceptionHandler(UnsupportedOperationException.class)
+    @ResponseStatus(HttpStatus.NOT_IMPLEMENTED)
+    public ErrorOccurredResource onUnsupportedOperation(UnsupportedOperationException ex) {
+        return new ErrorOccurredResource("DLP_NOT_CONFIGURED", ex.getMessage(), Instant.now());
+    }
+}

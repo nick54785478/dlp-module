@@ -1,0 +1,73 @@
+# DLP 技術模組文件總目錄
+
+本目錄收錄 `dlp-module`（地端敏感資料外洩防護技術模組）的專案總覽、架構設計、業務計分機制維護手冊與 API 測試指南，依閱讀對象與維護職責分為四大類。
+
+---
+
+## 目錄結構
+
+```text
+doc/
+├── README.md                                        # 本文件：總目錄與角色閱讀導覽
+├── 01-overview/                                     # 01. 專案總覽與路線圖
+│   ├── dlp-architecture-and-tech-stack.md           # 系統架構定位、設計依據與技術棧規劃
+│   └── implementation-roadmap.md                    # P0–P3 功能實作優先序與驗收追蹤
+├── 02-architecture/                                 # 02. 系統與資料設計
+│   ├── outbound-ports.md                            # Application 層 10 個 Outbound Port 契約設計
+│   └── persistence-entity-design.md                 # 4 張持久化資料表與充血 Entity 設計說明
+├── 03-mechanism/                                    # 03. 業務偵測、計分與處置維護手冊
+│   ├── text-inspection-mechanism-maintenance.md     # 純文字掃描、計分與處置機制總覽
+│   └── scoring/                                     # 四階段計分細部維護手冊
+│       ├── stage-1-format-screening.md              # 階段一：格式初篩與基礎分
+│       ├── stage-2-algorithmic-validation.md        # 階段二：確定性演算法校驗與資訊熵過濾
+│       ├── stage-3-context-window-scoring.md        # 階段三：上下文視窗加權與單筆分數封頂
+│       └── stage-4-aggregation-and-disposition.md   # 階段四：風險彙整、四段門檻決策與處置規則
+└── 04-testing/                                      # 04. 開發與驗收測試指南
+    └── api-testing-guide.md                         # 本機啟動、Swagger UI、H2 Console 與 cURL 測試範例
+```
+
+---
+
+## 分類文件一覽
+
+### 01. 專案總覽與路線圖（`01-overview/`）
+
+| 文件 | 說明 |
+| :--- | :--- |
+| [dlp-architecture-and-tech-stack.md](./01-overview/dlp-architecture-and-tech-stack.md) | 專案模組定位（DLP 與 KMS 職責邊界）、雙層辨識流程（L1/L2）、業界參考標準與開源技術棧選型依據。 |
+| [implementation-roadmap.md](./01-overview/implementation-roadmap.md) | P0（MVP 文字掃描閉環）至 P3（本機 AI 語意覆核）的階段依賴關係、功能拆分與驗收清單。 |
+
+### 02. 系統與資料設計（`02-architecture/`）
+
+| 文件 | 說明 |
+| :--- | :--- |
+| [outbound-ports.md](./02-architecture/outbound-ports.md) | 六角形架構下 10 個 Outbound Port 的職責邊界、輸入輸出契約與技術隔離規範。 |
+| [persistence-entity-design.md](./02-architecture/persistence-entity-design.md) | 策略（`PolicyEntity`）、規則（`PolicyRuleEntity`）、稽核主檔（`InspectionAuditEntity`）與命中明細（`InspectionFindingEntity`）的欄位語意、零明文原則與實際業務場景範例。 |
+
+### 03. 業務偵測、計分與處置維護手冊（`03-mechanism/`）
+
+> 總覽文件聚焦於**業務規則與計分公式**；`scoring/` 內四份階段手冊同時整合**原始碼位置對照與核心 Java 實作片段**，方便業務維運與工程師雙向追蹤。
+
+| 文件 | 說明 |
+| :--- | :--- |
+| [text-inspection-mechanism-maintenance.md](./03-mechanism/text-inspection-mechanism-maintenance.md) | 純文字機敏資料掃描的端到端生命週期、四階段評分總覽、去敏策略與異常調校 SOP。 |
+| [scoring/stage-1-format-screening.md](./03-mechanism/scoring/stage-1-format-screening.md) | **階段一**：12 類內建格式規則明細、中英文詞邊界行為、基礎分準則，以及 RE2/J 初篩與規則表程式碼實作。 |
+| [scoring/stage-2-algorithmic-validation.md](./03-mechanism/scoring/stage-2-algorithmic-validation.md) | **階段二**：台灣身分證縣市表、新舊居留證、2023 統一編號新制、Luhn、私有 IP、資訊熵公式、手算範例與對應驗證器程式碼。 |
+| [scoring/stage-3-context-window-scoring.md](./03-mechanism/scoring/stage-3-context-window-scoring.md) | **階段三**：±32 字元上下文視窗截取公式、12 類中英文關聯關鍵字表、三位四捨五入封頂、證據去敏與對應程式碼實作。 |
+| [scoring/stage-4-aggregation-and-disposition.md](./03-mechanism/scoring/stage-4-aggregation-and-disposition.md) | **階段四**：最高分彙整原則、四段門檻開閉區間、L2 短路、3 套預設策略矩陣，以及決策／遮罩引擎對應程式碼。 |
+
+### 04. 開發與驗收測試指南（`04-testing/`）
+
+| 文件 | 說明 |
+| :--- | :--- |
+| [api-testing-guide.md](./04-testing/api-testing-guide.md) | 本機啟動步驟、預設預載資料、OpenAPI / Swagger UI 與 H2 Console 入口，以及文字掃描與策略 CRUD 的完整測試腳本。 |
+
+---
+
+## 依角色建議閱讀路徑
+
+| 閱讀角色 | 建議閱讀順序 |
+| :--- | :--- |
+| **新進後端開發者** | 1. [架構與技術棧](./01-overview/dlp-architecture-and-tech-stack.md) → 2. [實作路線圖](./01-overview/implementation-roadmap.md) → 3. [Outbound Ports](./02-architecture/outbound-ports.md) → 4. [持久化設計](./02-architecture/persistence-entity-design.md) → 5. [API 測試指南](./04-testing/api-testing-guide.md) |
+| **資安規則與策略維運人員** | 1. [掃描與計分總覽](./03-mechanism/text-inspection-mechanism-maintenance.md) → 2. [階段一](./03-mechanism/scoring/stage-1-format-screening.md) ~ [階段四](./03-mechanism/scoring/stage-4-aggregation-and-disposition.md) 細部手冊 → 3. [資料表用途說明](./02-architecture/persistence-entity-design.md) |
+| **QA／系統整合驗收人員** | 1. [API 測試指南](./04-testing/api-testing-guide.md) → 2. [階段四：處置與策略矩陣](./03-mechanism/scoring/stage-4-aggregation-and-disposition.md) → 3. [實作路線圖](./01-overview/implementation-roadmap.md) |
