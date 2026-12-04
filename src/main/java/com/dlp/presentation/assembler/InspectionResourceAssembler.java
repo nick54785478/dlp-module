@@ -1,10 +1,13 @@
 package com.dlp.presentation.assembler;
 
+import com.dlp.application.shared.command.InspectDocumentCommand;
 import com.dlp.application.shared.command.InspectTextCommand;
 import com.dlp.application.shared.dto.DetectionFindingGottenResult;
 import com.dlp.application.shared.dto.InspectionGottenResult;
+import com.dlp.application.shared.vo.ContentChannel;
 import com.dlp.application.shared.vo.PolicyId;
 import com.dlp.presentation.resource.in.InspectTextResource;
+import com.dlp.presentation.resource.out.DocumentInspectedResource;
 import com.dlp.presentation.resource.out.FindingDetectedResource;
 import com.dlp.presentation.resource.out.TextInspectedResource;
 import java.util.List;
@@ -41,7 +44,40 @@ public class InspectionResourceAssembler {
     }
 
     /**
-     * 將掃描執行結果 DTO 轉換為對外回應載體。
+     * 將檔案上傳掃描參數組裝為應用層文件掃描命令（完全隔離 Multipart 技術物件）。
+     *
+     * @param fileName        原始檔案名稱
+     * @param rawContent      檔案原始位元組內容
+     * @param policyId        指定套用之防護策略識別碼（可為 null 或空白）
+     * @param channel         資料輸入管道（可為 null，預設 DOCUMENT）
+     * @param enableL2AiCheck 是否啟用 L2 本地 AI 進階辨識
+     * @param traceId         外部請求追蹤識別碼
+     * @return 文件掃描命令物件
+     */
+    public InspectDocumentCommand toDocumentCommand(
+            String fileName,
+            byte[] rawContent,
+            String policyId,
+            ContentChannel channel,
+            Boolean enableL2AiCheck,
+            String traceId
+    ) {
+        PolicyId resolvedPolicyId = (policyId == null || policyId.isBlank())
+                ? null
+                : new PolicyId(policyId.trim());
+        ContentChannel resolvedChannel = channel == null ? ContentChannel.DOCUMENT : channel;
+        return new InspectDocumentCommand(
+                resolvedPolicyId,
+                resolvedChannel,
+                fileName,
+                rawContent,
+                Boolean.TRUE.equals(enableL2AiCheck),
+                traceId
+        );
+    }
+
+    /**
+     * 將掃描執行結果 DTO 轉換為純文字掃描對外回應載體。
      *
      * @param result 掃描執行結果 DTO
      * @return 純文字掃描回應載體
@@ -58,6 +94,30 @@ public class InspectionResourceAssembler {
                 findingResources,
                 result.processedContent(),
                 result.detectedMimeType(),
+                result.inspectedAt()
+        );
+    }
+
+    /**
+     * 將掃描執行結果 DTO 轉換為文件檔案掃描對外回應載體。
+     *
+     * @param fileName 上傳之原始檔案名稱
+     * @param result   掃描執行結果 DTO
+     * @return 文件檔案掃描回應載體
+     */
+    public DocumentInspectedResource toDocumentInspectedResource(String fileName, InspectionGottenResult result) {
+        Objects.requireNonNull(result, "result must not be null");
+        List<FindingDetectedResource> findingResources = result.findings().stream()
+                .map(this::toFindingResource)
+                .toList();
+        return new DocumentInspectedResource(
+                result.inspectionId().value(),
+                fileName,
+                result.detectedMimeType(),
+                result.action(),
+                result.highestScore(),
+                findingResources,
+                result.processedContent(),
                 result.inspectedAt()
         );
     }

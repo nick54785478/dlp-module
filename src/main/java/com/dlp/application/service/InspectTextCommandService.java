@@ -20,6 +20,7 @@ import com.dlp.application.shared.exception.PolicyNotFoundException;
 import com.dlp.application.shared.vo.ContentChannel;
 import com.dlp.application.shared.vo.DispositionAction;
 import com.dlp.application.shared.vo.InspectionId;
+import com.dlp.application.shared.vo.PolicyId;
 import com.dlp.application.shared.vo.RiskThreshold;
 import com.dlp.application.shared.vo.SensitivityType;
 import org.springframework.stereotype.Service;
@@ -176,21 +177,76 @@ public class InspectTextCommandService implements InspectTextUseCase {
         String content = command.content() == null ? "" : command.content();
 
         // 2. 載入目標防護策略；若策略未啟用或內容為空則直接短路放行，節省偵測開銷
-        PolicyGottenResult policy = resolvePolicy(command);
-        if (!policy.enabled() || content.isEmpty()) {
+        PolicyGottenResult policy = resolvePolicy(command.policyId());
+        return inspectPreparedContent(
+            policy,
+            channel,
+            TEXT_PLAIN_MIME,
+            content,
+            command.enableL2AiCheck(),
+            command.traceId(),
+            inspectionId,
+            now
+        );
+    }
+
+    /**
+     * 解析目標防護策略（供同套件之文件掃描服務複用）。
+     * <p>
+     * 優先依指定之 {@code policyId} 查詢；若為 {@code null}，則回退讀取系統預設啟用策略。
+     *
+     * @param policyId 目標策略識別碼（可為 {@code null}）
+     * @return 解析後之防護策略 DTO
+     * @throws PolicyNotFoundException 當指定策略不存在或系統未配置預設啟用策略時拋出
+     */
+    PolicyGottenResult resolvePolicy(PolicyId policyId) {
+        if (policyId != null) {
+            return policyRepositoryPort.findById(policyId)
+                .orElseThrow(() -> new PolicyNotFoundException(
+                    "DLP policy not found: " + policyId.value()));
+        }
+        return policyRepositoryPort.findDefaultPolicy()
+            .orElseThrow(() -> new PolicyNotFoundException("No default enabled DLP policy configured"));
+    }
+
+    /**
+     * 針對已完成文字準備之內容執行分層偵測、四段門檻決策、處置與去敏稽核落盤（供純文字與文件掃描共用）。
+     *
+     * @param policy           已解析之防護策略
+     * @param channel          輸入管道（TEXT / DOCUMENT / API_PAYLOAD 等）
+     * @param detectedMimeType 實際偵測之內容 MIME 類型
+     * @param content          待掃描純文字內容
+     * @param enableL2AiCheck  是否允許啟用 L2 本地 AI 進階辨識
+     * @param traceId          外部追蹤識別碼
+     * @param inspectionId     本次檢查識別碼
+     * @param now              掃描時間戳記
+     * @return 掃描檢查執行結果 DTO
+     */
+    InspectionGottenResult inspectPreparedContent(
+        PolicyGottenResult policy,
+        ContentChannel channel,
+        String detectedMimeType,
+        String content,
+        boolean enableL2AiCheck,
+        String traceId,
+        InspectionId inspectionId,
+        Instant now
+    ) {
+        String safeContent = content == null ? "" : content;
+        if (!policy.enabled() || safeContent.isEmpty()) {
             return inspectionDtoAssembler.toResult(
                 inspectionId,
                 DispositionAction.ALLOW,
                 0.0,
                 List.of(),
-                content,
-                TEXT_PLAIN_MIME,
+                safeContent,
+                detectedMimeType,
                 now
             );
         }
 
         // 3. 執行分層偵測管線（L1 確定性偵測 -> 視條件進入 L2 本地 AI 辨識）
-        List<DetectionFindingGottenResult> allFindings = runLayeredDetection(content, policy, command.enableL2AiCheck());
+        List<DetectionFindingGottenResult> allFindings = runLayeredDetection(safeContent, policy, enableL2AiCheck);
         RiskThreshold threshold = policy.riskThreshold();
 
         // 4. 過濾未達告警門檻之低風險候選項目，並依文本出現位置與信心分數降冪排序
@@ -207,16 +263,16 @@ public class InspectTextCommandService implements InspectTextUseCase {
 
         // 5. 依據最高風險分數決定處置動作，並產出對應之處置後文字內容
         DispositionAction action = decideDisposition(policy, highestScore);
-        String processedContent = applyDisposition(action, content, actionableFindings, policy, command.traceId());
+        String processedContent = applyDisposition(action, safeContent, actionableFindings, policy, traceId);
 
         // 6. 針對所有非放行事件寫入去敏稽核紀錄（放行事件不落盤，避免製造稽核噪音）
         if (action != DispositionAction.ALLOW) {
             auditRecorderPort.record(inspectionDtoAssembler.toAuditCommand(
                 inspectionId,
-                command.traceId(),
+                traceId,
                 policy.policyId(),
                 channel,
-                TEXT_PLAIN_MIME,
+                detectedMimeType,
                 action,
                 highestScore,
                 actionableFindings,
@@ -230,28 +286,9 @@ public class InspectTextCommandService implements InspectTextUseCase {
             highestScore,
             actionableFindings,
             processedContent,
-            TEXT_PLAIN_MIME,
+            detectedMimeType,
             now
         );
-    }
-
-    /**
-     * 解析本次掃描應套用的防護策略。
-     * <p>
-     * 優先依命令中指定之 {@code policyId} 查詢；若未指定，則回退讀取系統預設啟用策略。
-     *
-     * @param command 純文字掃描命令物件
-     * @return 解析後之防護策略 DTO
-     * @throws PolicyNotFoundException 當指定策略不存在或系統未配置預設啟用策略時拋出
-     */
-    private PolicyGottenResult resolvePolicy(InspectTextCommand command) {
-        if (command.policyId() != null) {
-            return policyRepositoryPort.findById(command.policyId())
-                .orElseThrow(() -> new PolicyNotFoundException(
-                    "DLP policy not found: " + command.policyId().value()));
-        }
-        return policyRepositoryPort.findDefaultPolicy()
-            .orElseThrow(() -> new PolicyNotFoundException("No default enabled DLP policy configured"));
     }
 
     /**

@@ -74,9 +74,9 @@ flowchart TD
 | 優先序 | 任務項目 | 涉及元件 / Port | 核心交付與驗收標準 |
 | :---: | :--- | :--- | :--- |
 | **P0-1** | **策略管理與持久化適配** | `PolicyRepositoryPort`<br>`CreatePolicyUseCase`<br>`UpdatePolicyUseCase`<br>`GetPolicyUseCase`<br>`ListPolicyUseCase`<br>`PolicyRepositoryAdapter` | 1. 實作 `PolicyRepositoryAdapter` 對接 `PolicyJpaRepository` 與 `PolicyRuleJpaRepository`。<br>2. 實作 `PolicyDtoAssembler` 與策略 Command／Query Service。<br>3. 於 `config/` 提供預設台灣個資防護策略初始化。<br>4. 完成 4 個策略 UseCase 之 BDD Gherkin 單元／整合測試（含異常分支如重複名稱、查無策略）。 |
-| **P0-2** | **無金鑰不可逆遮罩引擎** | `DataMaskerPort`<br>`infrastructure/masking`<br>`DataMaskerAdapter` | 1. 實作 `PARTIAL_MASK`（如 `A12****789`）、`FULL_REDACT`（`[REDACTED]`）與 `ONE_WAY_HASH`（SHA-256）。<br>2. 正確處理重疊與相鄰 `TextSpan` 合併，避免索引偏移損毀文本。<br>3. 補齊邊界與中英文混雜字元測試。 |
-| **P0-3** | **去敏稽核紀錄適配** | `AuditRecorderPort`<br>`infrastructure/audit`<br>`AuditRecorderAdapter` | 1. 將 `RecordAuditCommand` 轉換為 `InspectionAuditEntity` 與 `InspectionFindingEntity` 落盤。<br>2. 驗證零明文原則：所有落盤證據片段皆為去敏後內容。 |
-| **P0-4** | **L1 結構化規則與三段式評分** | `PatternDetectorPort`<br>`infrastructure/detection/pattern`<br>`PatternDetectorAdapter` | 1. 以 Google RE2/J 實作線性正則偵測（防 ReDoS）。<br>2. 實作台灣身分證／居留證檢核碼、公司統一編號新制乘數檢核、信用卡 Luhn、手機／市話、Email、內部 IP、API Key／JWT／PEM 私鑰 + Shannon Entropy。<br>3. 實作上下文視窗關鍵字加權，整合 `PolicyRuleEntity.calculateScore` 三段式評分。<br>4. 補齊正例、假陽性排除與上下文加權測試。 |
+| **P0-2** | **無金鑰不可逆遮罩引擎** | `DataMaskerPort`<br>`infrastructure/engine/masking`<br>`DataMaskerAdapter` | 1. 實作 `PARTIAL_MASK`（如 `A12****789`）、`FULL_REDACT`（`[REDACTED]`）與 `ONE_WAY_HASH`（SHA-256）。<br>2. 正確處理重疊與相鄰 `TextSpan` 合併，避免索引偏移損毀文本。<br>3. 補齊邊界與中英文混雜字元測試。 |
+| **P0-3** | **去敏稽核紀錄適配** | `AuditRecorderPort`<br>`infrastructure/persistence/{audit, finding}`<br>`AuditRecorderAdapter` | 1. 將 `RecordAuditCommand` 轉換為 `InspectionAuditEntity` 與 `InspectionFindingEntity` 落盤。<br>2. 驗證零明文原則：所有落盤證據片段皆為去敏後內容。 |
+| **P0-4** | **L1 結構化規則與三段式評分** | `PatternDetectorPort`<br>`infrastructure/engine/detection/pattern`<br>`PatternDetectorAdapter` | 1. 以 Google RE2/J 實作線性正則偵測（防 ReDoS）。<br>2. 實作台灣身分證／居留證檢核碼、公司統一編號新制乘數檢核、信用卡 Luhn、手機／市話、Email、內部 IP、API Key／JWT／PEM 私鑰 + Shannon Entropy。<br>3. 實作上下文視窗關鍵字加權，整合 `PolicyRuleEntity.calculateScore` 三段式評分。<br>4. 補齊正例、假陽性排除與上下文加權測試。 |
 | **P0-5** | **純文字掃描編排服務** | `InspectTextUseCase`<br>`InspectTextCommandService`<br>`InspectionDtoAssembler`<br>`config/`（選配 No-op 預設註冊） | 1. 串接策略載入 → 並聯 L1 偵測 → 分數彙整 → `PolicyEntity.decideDisposition` → 遮罩／放行／阻斷 → 寫入去敏稽核。<br>2. 於 `config/` 為 P1～P3 尚未實作之 Port 註冊 `@ConditionalOnMissingBean` No-op Adapter。<br>3. 完成 `InspectTextUseCase` 完整 BDD Gherkin 整合測試（涵蓋 `ALLOW`、`AUDIT`、`MASK`、`BLOCK` 分支）。 |
 
 ---
@@ -87,8 +87,8 @@ flowchart TD
 
 | 優先序 | 任務項目 | 涉及元件 / Port | 核心交付與驗收標準 |
 | :---: | :--- | :--- | :--- |
-| **P1-6** | **L1 敏感詞典掃描** | `DictionaryDetectorPort`<br>`infrastructure/detection/dictionary`<br>`DictionaryDetectorAdapter` | 1. 以 Aho-Corasick 建立敏感詞典自動機（支援自訂機密標記、專案代號與設定檔載入）。<br>2. 覆蓋 No-op 占位，正式併入掃描管線並補齊測試。 |
-| **P1-7** | **檔案解析與文件掃描** | `ContentExtractorPort`<br>`InspectDocumentUseCase`<br>`infrastructure/extraction`<br>`ContentExtractorAdapter`<br>`InspectDocumentCommandService` | 1. 以 Apache Tika 4.2.0 實作 Magic Bytes 真實 MIME 辨識與 PDF／Office／Email／ZIP 純文字抽取。<br>2. 內建安全上限：最大檔案體積、最大壓縮遞迴深度與 ZIP Bomb 防護。<br>3. 實作 `InspectDocumentUseCase` 複用掃描管線，補齊假副檔名繞過與大檔／惡意壓縮檔異常測試。 |
+| **P1-6** | **L1 敏感詞典掃描** | `DictionaryDetectorPort`<br>`infrastructure/engine/detection/dictionary`<br>`DictionaryDetectorAdapter` | 1. 以 Aho-Corasick 建立敏感詞典自動機（支援自訂機密標記、專案代號與設定檔載入）。<br>2. 覆蓋 No-op 占位，正式併入掃描管線並補齊測試。 |
+| **P1-7** | **檔案解析與文件掃描** | `ContentExtractorPort`<br>`InspectDocumentUseCase`<br>`infrastructure/engine/extraction`<br>`ContentExtractorAdapter`<br>`InspectDocumentCommandService` | 1. 以 Apache Tika 4.2.0 實作 Magic Bytes 真實 MIME 辨識與 PDF／Office／Email／ZIP 純文字抽取。<br>2. 內建安全上限：最大檔案體積、最大壓縮遞迴深度與 ZIP Bomb 防護。<br>3. 實作 `InspectDocumentUseCase` 複用掃描管線，補齊假副檔名繞過與大檔／惡意壓縮檔異常測試。 |
 | **P1-8** | **表現層入口與防腐組裝** | `presentation/controller`<br>`presentation/resource/{in, out}`<br>`presentation/assembler` | 1. 實作嚴格遵守 `V + N + Resource`／`N + Ved + Resource` 規範之純資料載體與 `ResourceAssembler`。<br>2. 提供文字掃描、檔案上傳掃描與策略管理 REST API 及全域例外處理。<br>3. 補齊 `@WebMvcTest` 切片測試。 |
 
 ---
@@ -99,8 +99,8 @@ flowchart TD
 
 | 優先序 | 任務項目 | 涉及元件 / Port | 核心交付與驗收標準 |
 | :---: | :--- | :--- | :--- |
-| **P2-9** | **L1 企業精準名單比對 (EDM)** | `ExactDataMatcherPort`<br>`infrastructure/detection/edm`<br>`ExactDataMatcherAdapter` | 1. 以 Guava `BloomFilter` + Salted SHA-256 實作精準名單雜湊索引與分詞比對。<br>2. 確保僅存雜湊特徵、不落地原始明文名單，並驗證誤判率控制與測試。 |
-| **P2-10** | **外部 KMS / 加密委派整合** | `ExternalDataProtectorPort`<br>`infrastructure/kms`<br>`ExternalDataProtectorAdapter` | 1. 嚴守 DLP 不管金鑰邊界，對接 `DELEGATE_ENCRYPT` 處置分支。<br>2. 實作可配置之外部 KMS／Tokenization 服務呼叫轉接器（含逾時、失敗回退／阻斷策略與測試）。 |
+| **P2-9** | **L1 企業精準名單比對 (EDM)** | `ExactDataMatcherPort`<br>`infrastructure/engine/detection/edm`<br>`ExactDataMatcherAdapter` | 1. 以 Guava `BloomFilter` + Salted SHA-256 實作精準名單雜湊索引與分詞比對。<br>2. 確保僅存雜湊特徵、不落地原始明文名單，並驗證誤判率控制與測試。 |
+| **P2-10** | **外部 KMS / 加密委派整合** | `ExternalDataProtectorPort`<br>`infrastructure/external/kms`<br>`ExternalDataProtectorAdapter` | 1. 嚴守 DLP 不管金鑰邊界，對接 `DELEGATE_ENCRYPT` 處置分支。<br>2. 實作可配置之外部 KMS／Tokenization 服務呼叫轉接器（含逾時、失敗回退／阻斷策略與測試）。 |
 
 ---
 
@@ -110,8 +110,8 @@ flowchart TD
 
 | 優先序 | 任務項目 | 涉及元件 / Port | 核心交付與驗收標準 |
 | :---: | :--- | :--- | :--- |
-| **P3-11** | **L2 本地 NER 辨識** | `NerDetectorPort`<br>`infrastructure/detection/ner`<br>`NerDetectorAdapter` | 1. 以 ONNX Runtime Java + DJL Tokenizers 載入本地 GLiNER-ONNX 模型辨識 `PERSON_NAME`、`ADDRESS`、`ORGANIZATION`。<br>2. 以屬性開關控制啟停（預設關閉／無模型檔自動回退 No-op），不影響純 L1 環境啟動。 |
-| **P3-12** | **L2 本地語意複檢** | `SemanticReviewerPort`<br>`infrastructure/detection/semantic`<br>`SemanticReviewerAdapter` | 1. 以 Spring AI + 本地 Ollama 呼叫本地小模型（如 Qwen）進行合約／原始碼外洩語意複檢。<br>2. 僅在 `enableL2AiCheck = true` 且未達阻斷門檻時觸發，具備逾時控制與結構化輸出解析測試。 |
+| **P3-11** | **L2 本地 NER 辨識** | `NerDetectorPort`<br>`infrastructure/engine/detection/ner`<br>`NerDetectorAdapter` | 1. 以 ONNX Runtime Java + DJL Tokenizers 載入本地 GLiNER-ONNX 模型辨識 `PERSON_NAME`、`ADDRESS`、`ORGANIZATION`。<br>2. 以屬性開關控制啟停（預設關閉／無模型檔自動回退 No-op），不影響純 L1 環境啟動。 |
+| **P3-12** | **L2 本地語意複檢** | `SemanticReviewerPort`<br>`infrastructure/external/semantic`<br>`SemanticReviewerAdapter` | 1. 以 Spring AI + 本地 Ollama 呼叫本地小模型（如 Qwen）進行合約／原始碼外洩語意複檢。<br>2. 僅在 `enableL2AiCheck = true` 且未達阻斷門檻時觸發，具備逾時控制與結構化輸出解析測試。 |
 
 ---
 
@@ -122,9 +122,9 @@ flowchart TD
 - [x] **P0-3**：去敏稽核紀錄適配（`AuditRecorderAdapter` + 零明文驗證測試）
 - [x] **P0-4**：L1 結構化規則與三段式評分（`PatternDetectorAdapter` + 台灣個資／憑證規則 + 測試）
 - [x] **P0-5**：純文字掃描編排服務（`InspectTextUseCase` + 選配 No-op 配置 + BDD 整合測試）
-- [ ] **P1-6**：L1 敏感詞典掃描（Aho-Corasick + `DictionaryDetectorAdapter`）
-- [ ] **P1-7**：檔案解析與文件掃描（Apache Tika + ZIP Bomb 防護 + `InspectDocumentUseCase`）
-- [ ] **P1-8**：表現層入口與防腐組裝（Resource + Assembler + Controller + `@WebMvcTest`）
+- [x] **P1-6**：L1 敏感詞典掃描（Aho-Corasick + `DictionaryDetectorAdapter`）
+- [x] **P1-7**：檔案解析與文件掃描（Apache Tika + ZIP Bomb 防護 + `InspectDocumentUseCase`）
+- [x] **P1-8**：表現層入口與防腐組裝（Resource + Assembler + Controller + MockMvc 測試）
 - [ ] **P2-9**：L1 企業精準名單比對（Guava `BloomFilter` + `ExactDataMatcherAdapter`）
 - [ ] **P2-10**：外部 KMS / 加密委派整合（`ExternalDataProtectorAdapter`）
 - [ ] **P3-11**：L2 本地 NER 辨識（ONNX Runtime + DJL + `NerDetectorAdapter`）

@@ -1,16 +1,19 @@
 package com.dlp.presentation.exception;
 
+import com.dlp.application.shared.exception.DocumentExtractionException;
 import com.dlp.application.shared.exception.DuplicatePolicyNameException;
 import com.dlp.application.shared.exception.PolicyNotFoundException;
 import com.dlp.presentation.resource.out.ErrorOccurredResource;
 import java.time.Instant;
 import java.util.stream.Collectors;
 import org.springframework.http.HttpStatus;
+import org.springframework.http.ResponseEntity;
 import org.springframework.http.converter.HttpMessageNotReadableException;
 import org.springframework.web.bind.MethodArgumentNotValidException;
 import org.springframework.web.bind.annotation.ExceptionHandler;
 import org.springframework.web.bind.annotation.ResponseStatus;
 import org.springframework.web.bind.annotation.RestControllerAdvice;
+import org.springframework.web.multipart.MaxUploadSizeExceededException;
 
 /**
  * DLP 表現層全域例外攔截器。
@@ -81,6 +84,36 @@ public class GlobalExceptionHandler {
     @ResponseStatus(HttpStatus.BAD_REQUEST)
     public ErrorOccurredResource onUnreadablePayload(HttpMessageNotReadableException ex) {
         return new ErrorOccurredResource("DLP_MALFORMED_REQUEST", "Invalid JSON payload or field value", Instant.now());
+    }
+
+    /**
+     * 處理檔案擷取失敗或安全邊界攔截例外，依原因對應 HTTP 400、413 或 422。
+     *
+     * @param ex 文件內容擷取例外
+     * @return 對應狀態碼之錯誤回應載體
+     */
+    @ExceptionHandler(DocumentExtractionException.class)
+    public ResponseEntity<ErrorOccurredResource> onDocumentExtractionFailed(DocumentExtractionException ex) {
+        int statusCode = switch (ex.getReason()) {
+            case EMPTY_DOCUMENT -> 400;
+            case FILE_TOO_LARGE -> 413;
+            case ZIP_BOMB_DETECTED, MAX_NESTING_DEPTH_EXCEEDED, MAX_ARCHIVE_ENTRIES_EXCEEDED, EXTRACTION_FAILED -> 422;
+        };
+        String errorCode = "DLP_" + ex.getReason().name();
+        return ResponseEntity.status(statusCode)
+                .body(new ErrorOccurredResource(errorCode, ex.getMessage(), Instant.now()));
+    }
+
+    /**
+     * 處理 Spring Multipart 上傳檔案超過伺服器體積上限例外，回傳 HTTP 413。
+     *
+     * @param ex 上傳檔案過大例外
+     * @return 錯誤回應載體
+     */
+    @ExceptionHandler(MaxUploadSizeExceededException.class)
+    public ResponseEntity<ErrorOccurredResource> onMaxUploadSizeExceeded(MaxUploadSizeExceededException ex) {
+        return ResponseEntity.status(413)
+                .body(new ErrorOccurredResource("DLP_FILE_TOO_LARGE", "Uploaded file exceeds maximum allowed size", Instant.now()));
     }
 
     /**

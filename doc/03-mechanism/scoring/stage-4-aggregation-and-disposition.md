@@ -16,11 +16,14 @@
 1. **主排序**：依命中起點 `startIndex` 由小到大（由文本開頭到結尾）。
 2. **次排序**：若多條規則命中相同起點，依單筆信心分數由高到低排列。
 
-### 步驟 3：整體風險定級——最高風險代表原則（Max Aggregation）
-* 整份文本的整體風險分數取所有有效命中中之**最大值**：
+### 步驟 3：整體風險定級——最高風險代表原則（Max Aggregation）與聯集保留
+* 整份文本的整體風險分數取所有偵測引擎（包含 L1 結構化規則 RE2/J、L1 敏感詞典 Aho-Corasick、以及選配 L2）所有有效命中中之**最大值**：
 
 $$\text{highestScore} = \begin{cases} 0.0 & \text{若有效命中筆數為 } 0 \\ \max(\text{所有有效命中之單筆分數}) & \text{若有效命中筆數} \ge 1 \end{cases}$$
 
+* **決策擇高、明細取聯集（不丟棄低分命中）**：
+  * **整體處置動作**依全場最高分 `highestScore` 決定；
+  * **命中明細（`findings`）、去敏遮罩區間與稽核表落盤**則保留所有引擎產出且 `>= auditThreshold` 的**聯集**，不會因某引擎分數較高就捨棄其他引擎抓到的有效命中（重疊區間於遮罩前自動合併）。
 * **為何採用「最大值」而非「平均」或「加總」？**
   * 若採平均：攻擊者在 1 把高風險私鑰（`1.00`）旁塞入大量低分誤報字詞，就能把平均分拉低繞過阻斷。
   * 若採加總：一段含 3 筆無上下文普通統編的報表（`0.60 × 3`）會輕易衝破阻斷線造成業務誤殺。
@@ -64,6 +67,18 @@ $$\text{highestScore} = \begin{cases} 0.0 & \text{若有效命中筆數為 } 0 \
    * 兩筆有效命中區間都會一併遮罩 → 輸出 `"單據 245**806，聯絡人 A12****789 已確認"`。
    * 稽核主表寫入 1 筆（`action = MASK`、`highestScore = 0.80`、`findingCount = 2`）；明細表寫入 2 筆各自對應之去敏片段。
 
+### 跨引擎混合情境（RE2/J 結構化規則 + Aho-Corasick 敏感詞典）
+假設策略門檻同樣為 `0.40 / 0.70 / 0.90`，且同時啟用 `TW_UNIFIED_BUSINESS_NO` 與 `CUSTOM_KEYWORD`，待檢文本為：
+> `"單據 24536806 屬極機密資料"`
+
+1. **各引擎獨立計分並匯流**：
+   * RE2/J 命中 `24536806`（`TW_UNIFIED_BUSINESS_NO`，`detector = pattern-re2j`）→ **`0.60`**
+   * Aho-Corasick 命中 `極機密`（`CUSTOM_KEYWORD`，`detector = dictionary-aho-corasick`）→ **`0.95`**
+2. **決策擇最高、明細全保留**：
+   * 兩筆皆 `>= 0.40`，全數保留於 `findings`。
+   * `highestScore = max(0.60, 0.95) = 0.95 >= 0.90` → 整體處置升級為 **`BLOCK`**（`processedContent = null`）。
+   * 稽核主表記錄 `action = BLOCK`、`highestScore = 0.95`、`findingCount = 2`，明細表分別保存兩筆來自不同偵測器的去敏證據。
+
 ---
 
 ## 4. 三套系統預載策略行為對照矩陣（速查表）
@@ -94,14 +109,14 @@ $$\text{highestScore} = \begin{cases} 0.0 & \text{若有效命中筆數為 } 0 \
 | 職責 | 原始碼檔案 | 行號範圍 |
 | :--- | :--- | :---: |
 | 三段遞增門檻不變量守衛（`audit <= mask <= block`） | [RiskThreshold.java](../../../src/main/java/com/dlp/application/shared/vo/RiskThreshold.java) | `L13-L40` |
-| 雜訊過濾、穩定排序、最大值彙整與非放行稽核落盤 | [InspectTextCommandService.java](../../../src/main/java/com/dlp/application/service/InspectTextCommandService.java) | `L192-L236` |
-| 分層偵測與 L2 效能短路（`preliminaryMax < blockThreshold`） | [InspectTextCommandService.java](../../../src/main/java/com/dlp/application/service/InspectTextCommandService.java) | `L269-L307` |
-| 四段區間決策（`decideDisposition`）與處置執行（`applyDisposition`） | [InspectTextCommandService.java](../../../src/main/java/com/dlp/application/service/InspectTextCommandService.java) | `L325-L371` |
-| 多筆重疊區間合併與三種無金鑰不可逆遮罩模式 | [DataMaskingEngine.java](../../../src/main/java/com/dlp/infrastructure/masking/DataMaskingEngine.java) | `L35-L153` |
+| 雜訊過濾、穩定排序、最大值彙整與非放行稽核落盤 | [InspectTextCommandService.java](../../../src/main/java/com/dlp/application/service/InspectTextCommandService.java) | `L248-L291` |
+| 分層偵測（RE2/J + Aho-Corasick 匯流）與 L2 效能短路 | [InspectTextCommandService.java](../../../src/main/java/com/dlp/application/service/InspectTextCommandService.java) | `L306-L344` |
+| 四段區間決策（`decideDisposition`）與處置執行（`applyDisposition`） | [InspectTextCommandService.java](../../../src/main/java/com/dlp/application/service/InspectTextCommandService.java) | `L362-L408` |
+| 多筆重疊區間合併與三種無金鑰不可逆遮罩模式 | [DataMaskingEngine.java](../../../src/main/java/com/dlp/infrastructure/engine/masking/DataMaskingEngine.java) | `L35-L153` |
 | 預設策略 `policy-default-tw` 門檻初始化 | [DlpDefaultPolicyConfig.java](../../../src/main/java/com/dlp/config/DlpDefaultPolicyConfig.java) | `L56-L70` |
 | 示範策略 `policy-ai-strict`、`policy-internal-audit` 門檻初始化 | [DlpSampleDataInitializer.java](../../../src/main/java/com/dlp/config/init/DlpSampleDataInitializer.java) | `L73-L132` |
 
-### 5.2 雜訊過濾、排序、最大值彙整與稽核落盤（`InspectTextCommandService.java:L192-L226`）
+### 5.2 雜訊過濾、排序、最大值彙整與稽核落盤（`InspectTextCommandService.java:L248-L282`）
 
 ```java
 // 3. 執行分層偵測管線（L1 確定性偵測 -> 視條件進入 L2 本地 AI 辨識）
@@ -133,9 +148,18 @@ if (action != DispositionAction.ALLOW) {
 }
 ```
 
-### 5.3 L2 效能短路原則（`InspectTextCommandService.java:L285-L306`）
+### 5.3 L1 跨引擎匯流與 L2 效能短路原則（`InspectTextCommandService.java:L313-L343`）
 
 ```java
+// L1：毫秒級確定性偵測（RE2/J 規則校驗、Aho-Corasick 敏感詞典、Guava EDM 精準名單）
+List<DetectionFindingGottenResult> findings = new ArrayList<>(safeList(patternDetectorPort.detect(content, enabledTypes)));
+if (enabledTypes.contains(SensitivityType.CUSTOM_KEYWORD)) {
+    findings.addAll(safeList(dictionaryDetectorPort.detect(content)));
+}
+if (enabledTypes.contains(SensitivityType.EXACT_DATA_MATCH)) {
+    findings.addAll(safeList(exactDataMatcherPort.detect(content)));
+}
+
 double preliminaryMax = findings.stream()
     .mapToDouble(f -> f.score().value())
     .max()
@@ -158,7 +182,7 @@ if (enableL2AiCheck && preliminaryMax < policy.riskThreshold().blockThreshold())
 }
 ```
 
-### 5.4 四段門檻決策與處置執行（`InspectTextCommandService.java:L325-L371`）
+### 5.4 四段門檻決策與處置執行（`InspectTextCommandService.java:L362-L408`）
 
 ```java
 private DispositionAction decideDisposition(PolicyGottenResult policy, double highestScore) {

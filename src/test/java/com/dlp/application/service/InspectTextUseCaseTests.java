@@ -224,4 +224,49 @@ class InspectTextUseCaseTests {
         assertThat(result.action()).isEqualTo(DispositionAction.ALLOW);
         assertThat(result.findings()).isEmpty();
     }
+
+    /**
+     * Feature: 純文字掃描整合 Aho-Corasick 敏感詞典偵測（P1-6）
+     * Scenario: 當策略啟用 CUSTOM_KEYWORD 時，一般機密詞應觸發遮罩、極機密標記應直接阻斷
+     *   Given 一組啟用 CUSTOM_KEYWORD 之策略，以及分別含「僅供內部使用」與「極機密」的兩段文本
+     *   When 呼叫 InspectTextUseCase 掃描
+     *   Then 「僅供內部使用」（0.75）觸發 MASK，「極機密」（0.95）觸發 BLOCK 且偵測器皆標記為 dictionary-aho-corasick
+     */
+    @Test
+    void shouldDetectCustomKeywordsViaAhoCorasickAdapter() {
+        PolicyGottenResult dictPolicy = createPolicyUseCase.execute(new CreatePolicyCommand(
+                "text-dictionary-policy",
+                "純文字敏感詞典測試策略",
+                true,
+                Set.of(SensitivityType.CUSTOM_KEYWORD),
+                new RiskThreshold(0.4, 0.7, 0.9),
+                DispositionAction.MASK,
+                MaskingMode.PARTIAL_MASK
+        ));
+
+        InspectionGottenResult maskedResult = inspectTextUseCase.execute(new InspectTextCommand(
+                dictPolicy.policyId(),
+                ContentChannel.TEXT,
+                "本報表標註僅供內部使用，請妥善保存。",
+                false,
+                "trace-dict-mask-001"
+        ));
+
+        assertThat(maskedResult.action()).isEqualTo(DispositionAction.MASK);
+        assertThat(maskedResult.highestScore()).isEqualTo(0.75);
+        assertThat(maskedResult.processedContent()).doesNotContain("僅供內部使用");
+        assertThat(maskedResult.findings().get(0).detectorName()).isEqualTo("dictionary-aho-corasick");
+
+        InspectionGottenResult blockedResult = inspectTextUseCase.execute(new InspectTextCommand(
+                dictPolicy.policyId(),
+                ContentChannel.AI_PROMPT,
+                "請摘要這份極機密併購草案。",
+                false,
+                "trace-dict-block-001"
+        ));
+
+        assertThat(blockedResult.action()).isEqualTo(DispositionAction.BLOCK);
+        assertThat(blockedResult.highestScore()).isEqualTo(0.95);
+        assertThat(blockedResult.processedContent()).isNull();
+    }
 }

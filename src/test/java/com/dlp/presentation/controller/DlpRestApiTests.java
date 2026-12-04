@@ -4,6 +4,7 @@ import static org.hamcrest.Matchers.containsString;
 import static org.hamcrest.Matchers.not;
 import static org.hamcrest.Matchers.nullValue;
 import static org.springframework.test.web.servlet.request.MockMvcRequestBuilders.get;
+import static org.springframework.test.web.servlet.request.MockMvcRequestBuilders.multipart;
 import static org.springframework.test.web.servlet.request.MockMvcRequestBuilders.post;
 import static org.springframework.test.web.servlet.request.MockMvcRequestBuilders.put;
 import static org.springframework.test.web.servlet.result.MockMvcResultMatchers.jsonPath;
@@ -14,13 +15,19 @@ import com.dlp.config.init.DlpSampleDataInitializer;
 import com.dlp.infrastructure.persistence.audit.repository.InspectionAuditJpaRepository;
 import com.dlp.infrastructure.persistence.finding.repository.InspectionFindingJpaRepository;
 import com.dlp.infrastructure.persistence.policy.repository.PolicyJpaRepository;
+import java.io.ByteArrayOutputStream;
+import java.io.IOException;
+import java.nio.charset.StandardCharsets;
 import java.util.Set;
+import java.util.zip.ZipEntry;
+import java.util.zip.ZipOutputStream;
 import org.junit.jupiter.api.AfterEach;
 import org.junit.jupiter.api.Test;
 import org.springframework.beans.factory.annotation.Autowired;
 import org.springframework.boot.test.context.SpringBootTest;
 import org.springframework.boot.webmvc.test.autoconfigure.AutoConfigureMockMvc;
 import org.springframework.http.MediaType;
+import org.springframework.mock.web.MockMultipartFile;
 import org.springframework.test.web.servlet.MockMvc;
 import org.springframework.test.web.servlet.MvcResult;
 
@@ -241,6 +248,62 @@ class DlpRestApiTests {
     }
 
     /**
+     * Feature: 文件檔案上傳 DLP 掃描 REST API（P1-8）
+     * Scenario: 上傳一般文件應放行、上傳偽裝為 .jpg 之含機敏 ZIP 檔應識破 MIME 並阻斷、上傳空檔與模擬 ZIP Bomb 應回傳對應 400/422 錯誤
+     *   Given 系統已載入預設台灣防護策略與 Tika 安全擷取引擎
+     *   When 呼叫 POST /api/v1/dlp/inspections/document 上傳多組測試檔案
+     *   Then 各自回傳預期 HTTP 狀態碼、真實 detectedMimeType、處置動作與標準錯誤碼
+     */
+    @Test
+    void shouldInspectUploadedDocumentsAndBlockFakeExtensionOrZipBombViaRestApi() throws Exception {
+        MockMultipartFile cleanFile = new MockMultipartFile(
+                "file",
+                "release-note.txt",
+                MediaType.TEXT_PLAIN_VALUE,
+                "版本發布說明：本次僅更新系統效能監控儀表板。".getBytes(StandardCharsets.UTF_8)
+        );
+        mockMvc.perform(multipart("/api/v1/dlp/inspections/document")
+                        .file(cleanFile)
+                        .param("traceId", "api-doc-clean-01"))
+                .andExpect(status().isOk())
+                .andExpect(jsonPath("$.fileName").value("release-note.txt"))
+                .andExpect(jsonPath("$.detectedMimeType").value("text/plain"))
+                .andExpect(jsonPath("$.action").value("ALLOW"))
+                .andExpect(jsonPath("$.findings").isEmpty());
+
+        byte[] disguisedZipBytes = createZipBytes("data/secret.txt", "客戶身分證字號：A123456789");
+        MockMultipartFile disguisedZip = new MockMultipartFile(
+                "file",
+                "avatar.jpg",
+                MediaType.IMAGE_JPEG_VALUE,
+                disguisedZipBytes
+        );
+        mockMvc.perform(multipart("/api/v1/dlp/inspections/document")
+                        .file(disguisedZip)
+                        .param("traceId", "api-doc-zip-01"))
+                .andExpect(status().isOk())
+                .andExpect(jsonPath("$.fileName").value("avatar.jpg"))
+                .andExpect(jsonPath("$.detectedMimeType").value("application/zip"))
+                .andExpect(jsonPath("$.action").value("BLOCK"))
+                .andExpect(jsonPath("$.processedContent").value(nullValue()));
+
+        MockMultipartFile emptyFile = new MockMultipartFile(
+                "file", "empty.txt", MediaType.TEXT_PLAIN_VALUE, new byte[0]
+        );
+        mockMvc.perform(multipart("/api/v1/dlp/inspections/document").file(emptyFile))
+                .andExpect(status().isBadRequest())
+                .andExpect(jsonPath("$.errorCode").value("DLP_EMPTY_DOCUMENT"));
+
+        byte[] zipBombBytes = createZipBytes("bomb.txt", "0".repeat(400_000));
+        MockMultipartFile zipBombFile = new MockMultipartFile(
+                "file", "bomb.zip", "application/zip", zipBombBytes
+        );
+        mockMvc.perform(multipart("/api/v1/dlp/inspections/document").file(zipBombFile))
+                .andExpect(status().is(422))
+                .andExpect(jsonPath("$.errorCode").value("DLP_ZIP_BOMB_DETECTED"));
+    }
+
+    /**
      * Feature: OpenAPI 3 規格文件自動產生
      * Scenario: 請求 /v3/api-docs 應回傳完整 OpenAPI 規格 JSON 並涵蓋掃描與策略管理路徑
      *   Given 系統已整合 springdoc-openapi 與 OpenApiConfig 配置
@@ -253,8 +316,19 @@ class DlpRestApiTests {
                 .andExpect(status().isOk())
                 .andExpect(jsonPath("$.info.title").value("本地版 DLP 技術模組 API"))
                 .andExpect(jsonPath("$.paths['/api/v1/dlp/inspections/text'].post").exists())
+                .andExpect(jsonPath("$.paths['/api/v1/dlp/inspections/document'].post").exists())
                 .andExpect(jsonPath("$.paths['/api/v1/dlp/policies'].post").exists())
                 .andExpect(jsonPath("$.paths['/api/v1/dlp/policies/{policyId}'].get").exists());
+    }
+
+    private static byte[] createZipBytes(String entryName, String content) throws IOException {
+        ByteArrayOutputStream baos = new ByteArrayOutputStream();
+        try (ZipOutputStream zos = new ZipOutputStream(baos)) {
+            zos.putNextEntry(new ZipEntry(entryName));
+            zos.write(content.getBytes(StandardCharsets.UTF_8));
+            zos.closeEntry();
+        }
+        return baos.toByteArray();
     }
 
     private static String extractJsonField(String json, String fieldName) {

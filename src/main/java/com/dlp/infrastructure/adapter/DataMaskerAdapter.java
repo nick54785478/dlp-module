@@ -4,7 +4,7 @@ import com.dlp.application.port.out.DataMaskerPort;
 import com.dlp.application.shared.dto.DetectionFindingGottenResult;
 import com.dlp.application.shared.vo.MaskingMode;
 import com.dlp.application.shared.vo.TextSpan;
-import com.dlp.infrastructure.masking.DataMaskingEngine;
+import com.dlp.infrastructure.engine.masking.DataMaskingEngine;
 import java.util.List;
 import java.util.Objects;
 import org.springframework.stereotype.Component;

@@ -22,7 +22,7 @@ import org.springframework.context.annotation.Configuration;
 public class DlpOptionalPortConfig {
 
     /**
-     * 預設敏感詞典偵測 No-op 適配器（待 P1-6 Aho-Corasick 適配器覆蓋）。
+     * 預設敏感詞典偵測 No-op 適配器（預設由 {@code DictionaryDetectorAdapter} 正式覆蓋，僅於未啟用時回退）。
      *
      * @return 回傳空清單之預設詞典偵測埠
      */

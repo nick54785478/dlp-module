@@ -1,0 +1,5 @@
+【敏感詞典與跨引擎匯流驗收樣本】
+單據號碼：24536806
+文件標註：本報表僅供內部使用，附錄屬極機密併購草案（strictly confidential）。
+請確認在未啟用 CUSTOM_KEYWORD 時僅觸發統編 AUDIT (0.60)；
+在啟用 CUSTOM_KEYWORD 後由極機密主導升級為 BLOCK (0.95) 並保留全部明細。

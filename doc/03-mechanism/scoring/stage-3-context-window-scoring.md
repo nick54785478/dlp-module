@@ -75,11 +75,11 @@ $$\text{最終單筆分數} = \min\!\Big(1.0,\; \text{round}_3(\text{基礎分} 
 
 | 職責 | 原始碼檔案 | 行號範圍 |
 | :--- | :--- | :---: |
-| 上下文視窗半徑常數（`32` 字元） | [Re2jPatternDetectionEngine.java](../../../src/main/java/com/dlp/infrastructure/detection/pattern/Re2jPatternDetectionEngine.java) | `L42` |
-| 第三段視窗判定、分數封頂與命中物件封裝 | [Re2jPatternDetectionEngine.java](../../../src/main/java/com/dlp/infrastructure/detection/pattern/Re2jPatternDetectionEngine.java) | `L116-L130` |
-| 三段計分四捨五入與 `1.0` 封頂（`calculateScore`） | [Re2jPatternDetectionEngine.java](../../../src/main/java/com/dlp/infrastructure/detection/pattern/Re2jPatternDetectionEngine.java) | `L143-L153` |
-| ±32 字元視窗截取與關鍵字比對（`hasContextKeyword`） | [Re2jPatternDetectionEngine.java](../../../src/main/java/com/dlp/infrastructure/detection/pattern/Re2jPatternDetectionEngine.java) | `L164-L177` |
-| 單筆命中即時去敏證據組裝（`buildMaskedSnippet`） | [Re2jPatternDetectionEngine.java](../../../src/main/java/com/dlp/infrastructure/detection/pattern/Re2jPatternDetectionEngine.java) | `L188-L193` |
+| 上下文視窗半徑常數（`32` 字元） | [Re2jPatternDetectionEngine.java](../../../src/main/java/com/dlp/infrastructure/engine/detection/pattern/Re2jPatternDetectionEngine.java) | `L42` |
+| 第三段視窗判定、分數封頂與命中物件封裝 | [Re2jPatternDetectionEngine.java](../../../src/main/java/com/dlp/infrastructure/engine/detection/pattern/Re2jPatternDetectionEngine.java) | `L116-L130` |
+| 三段計分四捨五入與 `1.0` 封頂（`calculateScore`） | [Re2jPatternDetectionEngine.java](../../../src/main/java/com/dlp/infrastructure/engine/detection/pattern/Re2jPatternDetectionEngine.java) | `L143-L153` |
+| ±32 字元視窗截取與關鍵字比對（`hasContextKeyword`） | [Re2jPatternDetectionEngine.java](../../../src/main/java/com/dlp/infrastructure/engine/detection/pattern/Re2jPatternDetectionEngine.java) | `L164-L177` |
+| 單筆命中即時去敏證據組裝（`buildMaskedSnippet`） | [Re2jPatternDetectionEngine.java](../../../src/main/java/com/dlp/infrastructure/engine/detection/pattern/Re2jPatternDetectionEngine.java) | `L188-L193` |
 | 信心分數 `[0.0, 1.0]` 值物件不變量驗證 | [ConfidenceScore.java](../../../src/main/java/com/dlp/application/shared/vo/ConfidenceScore.java) | `L11-L24` |
 
 ### 5.2 上下文視窗比對、分數封頂與去敏片段產出（`Re2jPatternDetectionEngine.java`）

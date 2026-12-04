@@ -3,7 +3,7 @@ package com.dlp.infrastructure.adapter;
 import com.dlp.application.port.out.PatternDetectorPort;
 import com.dlp.application.shared.dto.DetectionFindingGottenResult;
 import com.dlp.application.shared.vo.SensitivityType;
-import com.dlp.infrastructure.detection.pattern.Re2jPatternDetectionEngine;
+import com.dlp.infrastructure.engine.detection.pattern.Re2jPatternDetectionEngine;
 import java.util.List;
 import java.util.Objects;
 import java.util.Set;

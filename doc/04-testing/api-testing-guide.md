@@ -229,6 +229,32 @@ ORDER BY created_at DESC;
 
 ---
 
+### 劇本八：檔案上傳掃描、假副檔名識破與敏感詞典驗證（P1）
+**驗證目標**：驗證 `POST /api/v1/dlp/inspections/document`（Apache Tika Magic Bytes + ZIP Bomb 防護）與 Aho-Corasick 敏感詞典偵測。  
+> **開箱即用測試檔案**：本目錄已備妥 11 份涵蓋 TXT / CSV / HTML / PDF / ZIP / 假副檔名 / 深層巢狀 / 無害模擬 ZIP Bomb 之範本檔案，詳見 [templates/README.md](./templates/README.md)。
+
+1. **上傳純文字或壓縮檔（含假副檔名）**：呼叫 **`POST /api/v1/dlp/inspections/document`**（`multipart/form-data`）
+```bash
+# 上傳一般文字檔（預期 ALLOW，detectedMimeType = text/plain）
+curl -X POST http://localhost:8080/api/v1/dlp/inspections/document \
+  -F "file=@meeting.txt" \
+  -F "traceId=demo-08-doc-clean"
+
+# 上傳偽裝為 .jpg 的含機敏 ZIP 檔（預期 detectedMimeType = application/zip、action = BLOCK）
+curl -X POST http://localhost:8080/api/v1/dlp/inspections/document \
+  -F "file=@avatar.jpg" \
+  -F "traceId=demo-08-doc-zip"
+```
+* **安全上限錯誤碼**：
+  * 空檔案 → HTTP **`400 Bad Request`**（`errorCode`: `"DLP_EMPTY_DOCUMENT"`）
+  * 單檔超過 `dlp.extraction.max-file-size-bytes`（預設 10 MB）→ HTTP **`413`**（`errorCode`: `"DLP_FILE_TOO_LARGE"`）
+  * 觸發 ZIP Bomb 膨脹比率、壓縮巢狀深度或條目數上限 → HTTP **`422`**（`errorCode`: `"DLP_ZIP_BOMB_DETECTED"` / `"DLP_MAX_NESTING_DEPTH_EXCEEDED"` / `"DLP_MAX_ARCHIVE_ENTRIES_EXCEEDED"`）
+
+2. **驗證 Aho-Corasick 敏感詞典（`CUSTOM_KEYWORD`）**：
+   * 建立一套於 `enabledTypes` 勾選 `"CUSTOM_KEYWORD"` 的策略後，送出 `"本報表僅供內部使用"`（`0.75` → `MASK`）與 `"極機密計畫書"`（`0.95` → `BLOCK`），回應明細 `detectorName` 為 `"dictionary-aho-corasick"`。
+
+---
+
 ## 4. 驗收通過核對清單
 
 - [ ] 啟動後 `GET /api/v1/dlp/policies` 可見 3 套預載策略，且 H2 `DLP_POLICY_RULE` 含 4 筆預設規則明細。
@@ -236,4 +262,5 @@ ORDER BY created_at DESC;
 - [ ] `MASK` 依策略切換正確輸出部分遮罩（`A12****789`）、全遮蔽（`[REDACTED]`）與單向雜湊（`[HASH:...]`）。
 - [ ] H2 `DLP_INSPECTION_AUDIT` 與 `DLP_INSPECTION_FINDING` 查無任何原始未遮罩明文。
 - [ ] 假身分證、假統編、假卡號、低熵假金鑰與公網 IP 皆未造成誤報（`ALLOW`）。
-- [ ] `400`、`404`、`409` 錯誤回應皆符合 `ErrorOccurredResource` 統一格式。
+- [ ] 上傳偽裝副檔名檔案可正確辨識真實 MIME 並攔截機敏內容；空檔／超大檔／ZIP Bomb 回傳 `400`／`413`／`422`。
+- [ ] `400`、`404`、`409`、`413`、`422` 錯誤回應皆符合 `ErrorOccurredResource` 統一格式。

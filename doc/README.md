@@ -17,13 +17,17 @@ doc/
 │   └── persistence-entity-design.md                 # 4 張持久化資料表與充血 Entity 設計說明
 ├── 03-mechanism/                                    # 03. 業務偵測、計分與處置維護手冊
 │   ├── text-inspection-mechanism-maintenance.md     # 純文字掃描、計分與處置機制總覽
+│   ├── dictionary-detection-mechanism.md            # P1-6 L1 敏感詞典（Aho-Corasick）運作模式手冊
 │   └── scoring/                                     # 四階段計分細部維護手冊
 │       ├── stage-1-format-screening.md              # 階段一：格式初篩與基礎分
 │       ├── stage-2-algorithmic-validation.md        # 階段二：確定性演算法校驗與資訊熵過濾
 │       ├── stage-3-context-window-scoring.md        # 階段三：上下文視窗加權與單筆分數封頂
 │       └── stage-4-aggregation-and-disposition.md   # 階段四：風險彙整、四段門檻決策與處置規則
 └── 04-testing/                                      # 04. 開發與驗收測試指南
-    └── api-testing-guide.md                         # 本機啟動、Swagger UI、H2 Console 與 cURL 測試範例
+    ├── api-testing-guide.md                         # 本機啟動、Swagger UI、H2 Console 與 cURL 測試範例
+    ├── dictionary-testing-guide.md                  # P1-6 敏感詞典（Aho-Corasick）專項測試與驗收劇本
+    ├── document-testing-guide.md                    # P1-7/P1-8 檔案 DLP 掃描與安全邊界專項測試指南
+    └── templates/                                   # 11 份檔案 DLP 測試範本（TXT/CSV/HTML/ZIP/PDF/假副檔名/ZIP Bomb）
 ```
 
 ---
@@ -51,6 +55,7 @@ doc/
 | 文件 | 說明 |
 | :--- | :--- |
 | [text-inspection-mechanism-maintenance.md](./03-mechanism/text-inspection-mechanism-maintenance.md) | 純文字機敏資料掃描的端到端生命週期、四階段評分總覽、去敏策略與異常調校 SOP。 |
+| [dictionary-detection-mechanism.md](./03-mechanism/dictionary-detection-mechanism.md) | **P1-6 敏感詞典模組**：Aho-Corasick 自動機原理、重疊最長匹配、策略開關整合、外部化詞庫配置與對應程式碼實作。 |
 | [scoring/stage-1-format-screening.md](./03-mechanism/scoring/stage-1-format-screening.md) | **階段一**：12 類內建格式規則明細、中英文詞邊界行為、基礎分準則，以及 RE2/J 初篩與規則表程式碼實作。 |
 | [scoring/stage-2-algorithmic-validation.md](./03-mechanism/scoring/stage-2-algorithmic-validation.md) | **階段二**：台灣身分證縣市表、新舊居留證、2023 統一編號新制、Luhn、私有 IP、資訊熵公式、手算範例與對應驗證器程式碼。 |
 | [scoring/stage-3-context-window-scoring.md](./03-mechanism/scoring/stage-3-context-window-scoring.md) | **階段三**：±32 字元上下文視窗截取公式、12 類中英文關聯關鍵字表、三位四捨五入封頂、證據去敏與對應程式碼實作。 |
@@ -60,7 +65,10 @@ doc/
 
 | 文件 | 說明 |
 | :--- | :--- |
-| [api-testing-guide.md](./04-testing/api-testing-guide.md) | 本機啟動步驟、預設預載資料、OpenAPI / Swagger UI 與 H2 Console 入口，以及文字掃描與策略 CRUD 的完整測試腳本。 |
+| [api-testing-guide.md](./04-testing/api-testing-guide.md) | 本機啟動步驟、預設預載資料、OpenAPI / Swagger UI 與 H2 Console 入口，以及文字掃描、檔案掃描與策略 CRUD 的完整測試腳本。 |
+| [dictionary-testing-guide.md](./04-testing/dictionary-testing-guide.md) | **敏感詞典專項測試**：策略開關隔離、兩級權重計分、中英文大小寫、RE2/J 跨引擎匯流、檔案上傳聯動、自訂詞庫與 H2 稽核驗證 SQL。 |
+| [document-testing-guide.md](./04-testing/document-testing-guide.md) | **檔案 DLP 專項測試**：對接 11 份現成範本檔，完整涵蓋 TXT/CSV/HTML/PDF/ZIP 抽字、假副檔名識破、空檔／大檔／深層巢狀／ZIP Bomb 防護、批次測試腳本與 H2 稽核驗證。 |
+| [templates/README.md](./04-testing/templates/README.md) | **檔案 DLP 測試範本集**：收錄 11 份可直接上傳測試的範本檔（TXT、CSV、HTML、PDF、ZIP、假副檔名、深層巢狀與無害模擬 ZIP Bomb）與預期結果對照。 |
 
 ---
 

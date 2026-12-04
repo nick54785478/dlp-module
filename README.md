@@ -5,7 +5,7 @@
 [![Build](https://img.shields.io/badge/Build-Maven%20Wrapper-blue.svg)](./mvnw)
 [![Architecture](https://img.shields.io/badge/Architecture-Hexagonal%20%2F%20Ports%20%26%20Adapters-informational.svg)](./doc/02-architecture/outbound-ports.md)
 
-`dlp-module` 是一套可完全於地端／內網執行的 **Data Loss Prevention（DLP）敏感資料外洩防護技術模組**，專注於台灣常見個資、企業統編、金融卡號與開發憑證的**低延遲偵測、防誤報計分、無金鑰不可逆去敏遮罩與零明文稽核**。
+`dlp-module` 是一套可完全於地端／內網執行的 **Data Loss Prevention（DLP）敏感資料外洩防護技術模組**，專注於台灣常見個資、企業統編、金融卡號、開發憑證、企業敏感詞彙與多格式文件（TXT / CSV / HTML / PDF / ZIP）的**低延遲偵測、防誤報計分、無金鑰不可逆去敏遮罩與零明文稽核**。
 
 ---
 
@@ -15,24 +15,29 @@
   1. **階段一（格式初篩）**：以 Google RE2/J 線性時間自動機比對 12 類內建結構化規則，杜絕正則回溯癱瘓風險。
   2. **階段二（確定性演算法校驗）**：針對候選命中執行台灣身分證／新舊居留證權重檢核、財政部 2023 新制統一編號檢核、信用卡 Luhn、RFC 1918 私有 IPv4 與 API Key／JWT Shannon 資訊熵門檻；**驗證失敗即一票否決淘汰**。
   3. **階段三（上下文視窗加權）**：掃描命中前後 ±32 字元關聯語境詞彙，三位四捨五入並封頂於 `1.0`。
-  4. **階段四（風險彙整與四段決策）**：依策略遞增門檻（`auditThreshold <= maskThreshold <= blockThreshold`）決定 `ALLOW`、`AUDIT`、`MASK`、`DELEGATE_ENCRYPT` 或 `BLOCK`。
+  4. **階段四（風險彙整與四段決策）**：跨引擎命中匯流後**決策擇最高分（`max`）、明細／遮罩／稽核取聯集全保留**，依策略遞增門檻（`auditThreshold <= maskThreshold <= blockThreshold`）決定 `ALLOW`、`AUDIT`、`MASK`、`DELEGATE_ENCRYPT` 或 `BLOCK`。
+* **L1 多關鍵字敏感詞典（Aho-Corasick）**
+  * 以單趟線性自動機（`O(N + M + Z)`）支援企業機密等級標記與專案代號偵測（`CUSTOM_KEYWORD`），具備英文不分大小寫、重疊詞最長優先匹配、分級權重與外部化 YAML 配置。
+* **多格式檔案 DLP 與安全邊界防護（Apache Tika 4.2.0）**
+  * 採 **Magic Bytes 優先辨識**真實 MIME 類型，徹底防範將 ZIP／PDF／文字檔偽裝為 `.jpg`、`.png` 繞過檢查；內建單檔體積、抽字數、ZIP 遞迴深度、條目總數、解壓總體積與膨脹比率（ZIP Bomb）即時攔截。
 * **嚴守 DLP 與 KMS 職責邊界**
   * DLP 模組專責偵測、評分、**無金鑰不可逆遮罩**（部分遮罩 `PARTIAL_MASK`、全遮蔽 `FULL_REDACT`、SHA-256 單向雜湊 `ONE_WAY_HASH`）與稽核。
   * 可逆加解密與金鑰生命週期委派外部 KMS／加密服務（透過 `ExternalDataProtectorPort`，未掛接時採 Fail-Closed 拒絕放行明文）。
 * **零明文稽核設計（Zero-Plaintext Audit）**
-  * 僅針對非放行事件寫入稽核主檔與明細表，命中證據於偵測當下即轉為去敏片段（如 `TW_NATIONAL_ID:A12****789`、`PRIVATE_KEY:[REDACTED]`），資料庫與日誌皆不留存原始敏感明文。
+  * 僅針對非放行事件寫入稽核主檔與明細表，命中證據於偵測當下即轉為去敏片段（如 `TW_NATIONAL_ID:A12****789`、`CUSTOM_KEYWORD:***`、`PRIVATE_KEY:[REDACTED]`），資料庫與日誌皆不留存原始敏感明文。
 * **六角形架構（Ports & Adapters）與 CQRS 分離**
-  * `application/` 定義 6 個 Inbound UseCase 與 10 個技術無關之 Outbound Port；`infrastructure/` 採充血持久化 Entity 與獨立 Adapter 實作；`presentation/` 透過 Assembler 隔離外部請求／回應載體。
+  * `application/` 定義 6 個 Inbound UseCase 與 10 個技術無關之 Outbound Port；`infrastructure/` 收斂為 `adapter/`、`engine/`、`persistence/` 三大清晰區塊；`presentation/` 透過 Assembler 隔離外部請求／回應載體。
 
 ---
 
-## 內建 12 類結構化機敏偵測
+## 內建偵測能力（12 類結構化規則 + 敏感詞典）
 
-| 類別 | 支援項目 | 第二段校驗方式 |
+| 類別 | 支援項目 | 校驗／比對方式 |
 | :--- | :--- | :--- |
 | **台灣身分與企業識別** | `TW_NATIONAL_ID`（身分證）、`TW_RESIDENT_CERTIFICATE`（新舊居留證）、`TW_UNIFIED_BUSINESS_NO`（統一編號） | 縣市權重檢核、2023 財政部新制 `mod 5` |
 | **聯絡與金融資訊** | `TW_MOBILE_PHONE`、`TW_LANDLINE_PHONE`、`EMAIL`、`CREDIT_CARD` | 信用卡 Luhn 演算法與全同號排除 |
 | **基礎設施與開發憑證** | `INTERNAL_IP`、`API_KEY`、`JWT_TOKEN`、`PRIVATE_KEY`、`CONNECTION_STRING` | RFC 1918 / 127 網段、Shannon 資訊熵（`>= 3.2` / `>= 3.5`） |
+| **企業機密敏感詞典** | `CUSTOM_KEYWORD`（預設一般詞 `0.75`：僅供內部使用／CONFIDENTIAL 等；極機密詞 `0.95`：極機密／TOP SECRET 等） | Aho-Corasick 單趟自動機（不分大小寫＋最長不重疊匹配） |
 
 ---
 
@@ -41,10 +46,10 @@
 | 領域 | 技術選型 |
 | :--- | :--- |
 | **核心執行環境** | Java 21、Spring Boot `4.1.0`、Maven Wrapper (`3.9.10`) |
-| **L1 結構化偵測（已落地）** | Google RE2/J `1.9`、自研確定性校驗器與 Shannon 資訊熵過濾 |
+| **L1 偵測與檔案解析（已落地）** | Google RE2/J `1.9`、Aho-Corasick `0.6.3`（敏感詞典）、Apache Tika `4.2.0`（Magic Bytes + ZIP Bomb 防護）、自研確定性校驗器與 Shannon 資訊熵過濾 |
 | **持久化與本機檢視** | Spring Data JPA、H2 In-Memory DB、H2 Console |
 | **API 文件與驗證** | SpringDoc OpenAPI 3 (`3.2.1`) / Swagger UI、Jakarta Validation |
-| **進階擴充依賴（P1–P3 規劃）** | Aho-Corasick（詞典）、Guava（EDM）、Apache Tika `4.2.0`（檔案解析）、ONNX Runtime / DJL（本地 NER）、Spring AI Ollama（本地語意覆核） |
+| **進階擴充依賴（P2–P3 規劃）** | Guava（EDM 精準名單）、外部 KMS 委派整合、ONNX Runtime / DJL（本地 NER）、Spring AI Ollama（本地語意覆核） |
 
 ---
 
@@ -94,6 +99,7 @@
 | 方法與路徑 | 用途 |
 | :--- | :--- |
 | `POST /api/v1/dlp/inspections/text` | 執行純文字機敏資料分層掃描、處置與去敏稽核 |
+| `POST /api/v1/dlp/inspections/document` | 執行文件檔案上傳掃描（Magic Bytes 真實 MIME 辨識、ZIP Bomb 防護與分層偵測） |
 | `POST /api/v1/dlp/policies` | 建立新的 DLP 防護策略 |
 | `PUT /api/v1/dlp/policies/{policyId}` | 更新既有防護策略之啟用狀態、偵測分類與門檻 |
 | `GET /api/v1/dlp/policies/{policyId}` | 查詢單一防護策略明細 |
@@ -102,6 +108,7 @@
 ### 快速掃描測試範例
 
 ```bash
+# 1. 純文字掃描
 curl -X POST http://localhost:8080/api/v1/dlp/inspections/text \
   -H "Content-Type: application/json" \
   -d '{
@@ -109,9 +116,13 @@ curl -X POST http://localhost:8080/api/v1/dlp/inspections/text \
     "channel": "TEXT",
     "traceId": "demo-001"
   }'
+
+# 2. 檔案上傳掃描（以偽裝為 .jpg 的 ZIP 範本檔驗證 Magic Bytes 識破與阻斷）
+curl -X POST "http://localhost:8080/api/v1/dlp/inspections/document?traceId=demo-doc-001" \
+  -F "file=@doc/04-testing/templates/08-fake-extension-zip.jpg"
 ```
 
-更多完整情境與 PowerShell / cURL 腳本請見 [API 測試指南](./doc/04-testing/api-testing-guide.md)。
+更多完整情境、PowerShell 批次腳本與 11 份現成測試範本檔請見 [API 測試指南](./doc/04-testing/api-testing-guide.md)、[敏感詞典測試指南](./doc/04-testing/dictionary-testing-guide.md) 與 [檔案 DLP 測試指南](./doc/04-testing/document-testing-guide.md)。
 
 ---
 
@@ -119,22 +130,25 @@ curl -X POST http://localhost:8080/api/v1/dlp/inspections/text \
 
 ```text
 dlp-module/
-├── doc/                              # 專案總覽、架構設計、計分維護手冊與測試指南
+├── doc/                                   # 專案總覽、架構設計、機制維護手冊、測試指南與 11 份測試範本 (04-testing/templates/)
 ├── src/main/java/com/dlp/
-│   ├── application/                  # UseCase (port/in)、Outbound Port (port/out)、Service、Assembler、VO/DTO/Command/Query
-│   ├── infrastructure/               # RE2/J 偵測引擎、無金鑰遮罩引擎、持久化充血 Entity 與 Outbound Adapter
-│   ├── presentation/                 # REST Controller、Request/Response Resource、Assembler 與全域例外處理
-│   └── config/                       # 預設策略、選配 Port No-op 註冊、OpenAPI 設定與示範資料初始化
-└── src/test/java/com/dlp/            # UseCase、引擎、JPA 持久化與 REST API 自動化測試
+│   ├── application/                       # UseCase (port/in)、Outbound Port (port/out)、Service、Assembler、VO/DTO/Command/Query
+│   ├── infrastructure/
+│   │   ├── adapter/                       # Outbound Port 適配器匯聚點（Policy / Audit / Masker / Pattern / Dictionary / Extractor）
+│   │   ├── engine/                        # 本機核心技術引擎（detection/{pattern, dictionary}、extraction、masking）
+│   │   └── persistence/                   # 充血持久化 Entity 與 JPA Repository（policy / rule / audit / finding / converter）
+│   ├── presentation/                      # REST Controller、Request/Response Resource、Assembler 與全域例外處理
+│   └── config/                            # 預設策略、引擎屬性組裝、選配 No-op 註冊、OpenAPI 設定與示範資料初始化
+└── src/test/java/com/dlp/                 # 35 項 UseCase、引擎、範本端對端、JPA 持久化與 MockMvc REST API 自動化測試
 ```
 
 ---
 
 ## 實作進度概覽
 
-* **P0 — MVP 純文字掃描閉環**：✅ 已完成（L1 12 類結構化規則、三段防誤報計分、無金鑰遮罩、零明文稽核、策略 CRUD、REST API、OpenAPI 3 與自動化測試全數通過）
-* **P1 — 詞典、精準名單與多格式檔案掃描**：⬜ 規劃中（Aho-Corasick 敏感詞典、Apache Tika 檔案內容擷取與 `InspectDocumentUseCase`、Guava EDM 精準名單）
-* **P2 / P3 — 本機 AI 辨識與進階整合**：⬜ 規劃中（ONNX / DJL 本機 NER、Spring AI Ollama 本機語意覆核、外部 KMS 委派加密示範 Adapter）
+* **P0 — MVP 純文字掃描閉環**：✅ 已完成（L1 12 類結構化規則、三段防誤報計分、無金鑰遮罩、零明文稽核、策略 CRUD、REST API、OpenAPI 3）
+* **P1 — 詞典、多格式檔案掃描與表現層**：✅ 已完成（Aho-Corasick 敏感詞典 `DictionaryDetectorAdapter`、Apache Tika 4.2.0 Magic Bytes 擷取與 ZIP Bomb 防護、`InspectDocumentUseCase`、檔案上傳 REST API 與 11 份測試範本；**35 / 35 測試全數通過**）
+* **P2 / P3 — 企業進階防護與本機 AI 辨識**：⬜ 規劃中（Guava EDM 精準名單、外部 KMS 委派加密示範 Adapter、ONNX / DJL 本機 NER、Spring AI Ollama 本機語意覆核）
 
 完整階段規劃請參閱 [功能實作優先序與落地路線圖](./doc/01-overview/implementation-roadmap.md)。
 
@@ -146,5 +160,5 @@ dlp-module/
 
 * **專案總覽**：[系統架構與技術棧](./doc/01-overview/dlp-architecture-and-tech-stack.md) ｜ [實作路線圖](./doc/01-overview/implementation-roadmap.md)
 * **架構與資料設計**：[Outbound Ports 契約](./doc/02-architecture/outbound-ports.md) ｜ [持久化 Entity 設計](./doc/02-architecture/persistence-entity-design.md)
-* **偵測與計分維護手冊**：[純文字掃描機制總覽](./doc/03-mechanism/text-inspection-mechanism-maintenance.md) ｜ [階段一](./doc/03-mechanism/scoring/stage-1-format-screening.md) ｜ [階段二](./doc/03-mechanism/scoring/stage-2-algorithmic-validation.md) ｜ [階段三](./doc/03-mechanism/scoring/stage-3-context-window-scoring.md) ｜ [階段四](./doc/03-mechanism/scoring/stage-4-aggregation-and-disposition.md)
-* **測試指南**：[本機啟動與 API 測試指南](./doc/04-testing/api-testing-guide.md)
+* **偵測與計分維護手冊**：[純文字掃描機制總覽](./doc/03-mechanism/text-inspection-mechanism-maintenance.md) ｜ [敏感詞典（Aho-Corasick）](./doc/03-mechanism/dictionary-detection-mechanism.md) ｜ [階段一](./doc/03-mechanism/scoring/stage-1-format-screening.md) ｜ [階段二](./doc/03-mechanism/scoring/stage-2-algorithmic-validation.md) ｜ [階段三](./doc/03-mechanism/scoring/stage-3-context-window-scoring.md) ｜ [階段四](./doc/03-mechanism/scoring/stage-4-aggregation-and-disposition.md)
+* **測試指南**：[本機啟動與 API 測試指南](./doc/04-testing/api-testing-guide.md) ｜ [敏感詞典專項測試指南](./doc/04-testing/dictionary-testing-guide.md) ｜ [檔案 DLP 專項測試指南](./doc/04-testing/document-testing-guide.md) ｜ [檔案測試範本集](./doc/04-testing/templates/README.md)
