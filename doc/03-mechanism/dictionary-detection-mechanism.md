@@ -156,8 +156,8 @@ dlp:
 
 | 職責 | 原始碼檔案 | 行號範圍 |
 | :--- | :--- | :---: |
-| 外部化詞典屬性配置（`dlp.dictionary.*`） | [DlpDictionaryProperties.java](../../src/main/java/com/dlp/config/DlpDictionaryProperties.java) | `L15-L84` |
-| 啟動期組裝詞典規格並註冊引擎 Bean | [DlpEngineConfig.java](../../src/main/java/com/dlp/config/DlpEngineConfig.java) | `L33-L55` |
+| 外部化詞典屬性配置（`dlp.dictionary.*`） | [DlpDictionaryProperties.java](../../src/main/java/com/dlp/config/properties/DlpDictionaryProperties.java) | `L15-L84` |
+| 啟動期組裝詞典規格並註冊引擎 Bean | [DlpEngineConfig.java](../../src/main/java/com/dlp/config/config/DlpEngineConfig.java) | `L33-L55` |
 | 單筆關鍵字與分數不可變規格 | [DictionaryKeywordSpec.java](../../src/main/java/com/dlp/infrastructure/engine/shared/DictionaryKeywordSpec.java) | `L12-L34` |
 | 純偵測命中結果模型（解耦遮罩引擎） | [DetectionMatch.java](../../src/main/java/com/dlp/infrastructure/engine/shared/DetectionMatch.java) | `L20-L43` |
 | Aho-Corasick 自動機預編譯與純掃描引擎 | [AhoCorasickDictionaryEngine.java](../../src/main/java/com/dlp/infrastructure/engine/detection/dictionary/AhoCorasickDictionaryEngine.java) | `L58-L133` |

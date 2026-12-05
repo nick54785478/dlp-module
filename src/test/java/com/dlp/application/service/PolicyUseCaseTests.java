@@ -21,7 +21,7 @@ import com.dlp.application.shared.vo.RiskThreshold;
 import com.dlp.application.shared.vo.SensitivityType;
 import com.dlp.application.view.PolicyGottenView;
 import com.dlp.application.view.PolicySearchedView;
-import com.dlp.config.DlpDefaultPolicyConfig;
+import com.dlp.config.config.DlpDefaultPolicyConfig;
 import com.dlp.config.init.DlpSampleDataInitializer;
 import com.dlp.infrastructure.persistence.policy.repository.PolicyJpaRepository;
 import java.util.Set;

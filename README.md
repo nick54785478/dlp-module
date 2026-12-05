@@ -38,6 +38,7 @@
 | **聯絡與金融資訊** | `TW_MOBILE_PHONE`、`TW_LANDLINE_PHONE`、`EMAIL`、`CREDIT_CARD` | 信用卡 Luhn 演算法與全同號排除 |
 | **基礎設施與開發憑證** | `INTERNAL_IP`、`API_KEY`、`JWT_TOKEN`、`PRIVATE_KEY`、`CONNECTION_STRING` | RFC 1918 / 127 網段、Shannon 資訊熵（`>= 3.2` / `>= 3.5`） |
 | **企業機密敏感詞典** | `CUSTOM_KEYWORD`（預設一般詞 `0.75`：僅供內部使用／CONFIDENTIAL 等；極機密詞 `0.95`：極機密／TOP SECRET 等） | Aho-Corasick 單趟自動機（不分大小寫＋最長不重疊匹配） |
+| **企業精準名單（EDM）** | `EXACT_DATA_MATCH`（VIP 客戶身分證、Email、企業專屬編號、選配中文姓名，預設 `0.95`） | Guava `BloomFilter` + Salted SHA-256 + 選配精準確認（零明文、NFKC 防變形） |
 
 ---
 
@@ -46,10 +47,10 @@
 | 領域 | 技術選型 |
 | :--- | :--- |
 | **核心執行環境** | Java 21、Spring Boot `4.1.0`、Maven Wrapper (`3.9.10`) |
-| **L1 偵測與檔案解析（已落地）** | Google RE2/J `1.9`、Aho-Corasick `0.6.3`（敏感詞典）、Apache Tika `4.2.0`（Magic Bytes + ZIP Bomb 防護）、自研確定性校驗器與 Shannon 資訊熵過濾 |
+| **L1 偵測與檔案解析（已落地）** | Google RE2/J `1.9`、Aho-Corasick `0.6.3`（詞典）、Guava `33.8.0`（EDM `BloomFilter` + Salted SHA-256）、Apache Tika `4.2.0`（Magic Bytes + ZIP Bomb 防護） |
 | **持久化與本機檢視** | Spring Data JPA、H2 In-Memory DB、H2 Console |
 | **API 文件與驗證** | SpringDoc OpenAPI 3 (`3.2.1`) / Swagger UI、Jakarta Validation |
-| **進階擴充依賴（P2–P3 規劃）** | Guava（EDM 精準名單）、外部 KMS 委派整合、ONNX Runtime / DJL（本地 NER）、Spring AI Ollama（本地語意覆核） |
+| **進階擴充依賴（P2-10～P4 規劃）** | 外部 KMS 委派整合、動態正則規則庫、ONNX Runtime / DJL（本地 NER）、Spring AI Ollama（本地語意覆核） |
 
 ---
 
@@ -134,12 +135,12 @@ dlp-module/
 ├── src/main/java/com/dlp/
 │   ├── application/                       # UseCase (port/in)、Outbound Port (port/out)、Service、Assembler、VO/DTO/Command/Query
 │   ├── infrastructure/
-│   │   ├── adapter/                       # Outbound Port 適配器匯聚點（Policy / Audit / Masker / Pattern / Dictionary / Extractor）
-│   │   ├── engine/                        # 本機核心技術引擎（detection/{pattern, dictionary}、extraction、masking、shared）
+│   │   ├── adapter/                       # Outbound Port 適配器匯聚點（Policy / Audit / Masker / Pattern / Dictionary / Edm / Extractor）
+│   │   ├── engine/                        # 本機核心技術引擎（detection/{pattern, dictionary, edm}、extraction、masking、shared）
 │   │   └── persistence/                   # 充血持久化 Entity 與 JPA Repository（policy / rule / audit / finding / converter）
 │   ├── presentation/                      # REST Controller、Request/Response Resource、Assembler 與全域例外處理
-│   └── config/                            # 預設策略、引擎屬性組裝、選配 No-op 註冊、OpenAPI 設定與示範資料初始化
-└── src/test/java/com/dlp/                 # 35 項 UseCase、引擎、範本端對端、JPA 持久化與 MockMvc REST API 自動化測試
+│   └── config/                            # Spring Bean 組裝（config/）、外部化屬性（properties/）與示範資料初始化（init/）
+└── src/test/java/com/dlp/                 # 44 項 UseCase、引擎、環境變數綁定、範本端對端、JPA 持久化與 MockMvc REST API 自動化測試
 ```
 
 ---
@@ -148,7 +149,9 @@ dlp-module/
 
 * **P0 — MVP 純文字掃描閉環**：✅ 已完成（L1 12 類結構化規則、三段防誤報計分、無金鑰遮罩、零明文稽核、策略 CRUD、REST API、OpenAPI 3）
 * **P1 — 詞典、多格式檔案掃描與表現層**：✅ 已完成（Aho-Corasick 敏感詞典 `DictionaryDetectorAdapter`、Apache Tika 4.2.0 Magic Bytes 擷取與 ZIP Bomb 防護、`InspectDocumentUseCase`、檔案上傳 REST API 與 11 份測試範本；**35 / 35 測試全數通過**）
-* **P2 / P3 — 企業進階防護與本機 AI 辨識**：⬜ 規劃中（Guava EDM 精準名單、外部 KMS 委派加密示範 Adapter、ONNX / DJL 本機 NER、Spring AI Ollama 本機語意覆核）
+* **P2 — 企業精準名單與外部 KMS 邊界**：🚧 進行中（✅ `P2-9` Guava EDM 精準名單比對已完成，L1 三大引擎全數到位、**44 / 44 測試通過**；⬜ `P2-10` 外部 KMS 委派整合）
+* **P3 — 規則動態化與資安治理閉環**：⬜ 規劃中（`PatternRuleEntity` 可自訂規則庫與熱重載、策略規則覆寫生效與詞典資料庫化、去敏稽核查詢 API）
+* **P4 — L2 本機 AI 進階辨識（選配）**：⬜ 規劃中（ONNX / DJL 本機 NER、Spring AI Ollama 本機語意覆核）
 
 完整階段規劃請參閱 [功能實作優先序與落地路線圖](./doc/01-overview/implementation-roadmap.md)。
 
@@ -158,7 +161,7 @@ dlp-module/
 
 完整文件目錄與角色閱讀路徑請見 **[doc/README.md](./doc/README.md)**：
 
-* **專案總覽**：[系統架構與技術棧](./doc/01-overview/dlp-architecture-and-tech-stack.md) ｜ [實作路線圖](./doc/01-overview/implementation-roadmap.md)
-* **架構與資料設計**：[Outbound Ports 契約](./doc/02-architecture/outbound-ports.md) ｜ [持久化 Entity 設計](./doc/02-architecture/persistence-entity-design.md)
-* **偵測與計分維護手冊**：[純文字掃描機制總覽](./doc/03-mechanism/text-inspection-mechanism-maintenance.md) ｜ [敏感詞典（Aho-Corasick）](./doc/03-mechanism/dictionary-detection-mechanism.md) ｜ [階段一](./doc/03-mechanism/scoring/stage-1-format-screening.md) ｜ [階段二](./doc/03-mechanism/scoring/stage-2-algorithmic-validation.md) ｜ [階段三](./doc/03-mechanism/scoring/stage-3-context-window-scoring.md) ｜ [階段四](./doc/03-mechanism/scoring/stage-4-aggregation-and-disposition.md)
-* **測試指南**：[本機啟動與 API 測試指南](./doc/04-testing/api-testing-guide.md) ｜ [敏感詞典專項測試指南](./doc/04-testing/dictionary-testing-guide.md) ｜ [檔案 DLP 專項測試指南](./doc/04-testing/document-testing-guide.md) ｜ [檔案測試範本集](./doc/04-testing/templates/README.md)
+* **專案總覽**：[系統架構與技術棧](./doc/01-overview/dlp-architecture-and-tech-stack.md) ｜ [實作路線圖](./doc/01-overview/implementation-roadmap.md) ｜ [產品與技術 Backlog](./doc/01-overview/backlog.md)
+* **架構與資料設計**：[Outbound Ports 契約](./doc/02-architecture/outbound-ports.md) ｜ [持久化 Entity 設計](./doc/02-architecture/persistence-entity-design.md) ｜ [企業精準名單比對設計（P2-9 EDM）](./doc/02-architecture/exact-data-match-design.md) ｜ [可自訂正則規則庫設計（P3-11）](./doc/02-architecture/custom-pattern-rule-design.md)
+* **偵測與計分維護手冊**：[純文字掃描機制總覽](./doc/03-mechanism/text-inspection-mechanism-maintenance.md) ｜ [敏感詞典（Aho-Corasick）](./doc/03-mechanism/dictionary-detection-mechanism.md) ｜ [企業精準名單（EDM）](./doc/03-mechanism/edm-detection-mechanism.md) ｜ [階段一](./doc/03-mechanism/scoring/stage-1-format-screening.md) ｜ [階段二](./doc/03-mechanism/scoring/stage-2-algorithmic-validation.md) ｜ [階段三](./doc/03-mechanism/scoring/stage-3-context-window-scoring.md) ｜ [階段四](./doc/03-mechanism/scoring/stage-4-aggregation-and-disposition.md)
+* **測試指南**：[本機啟動與 API 測試指南](./doc/04-testing/api-testing-guide.md) ｜ [敏感詞典專項測試指南](./doc/04-testing/dictionary-testing-guide.md) ｜ [檔案 DLP 專項測試指南](./doc/04-testing/document-testing-guide.md) ｜ [EDM 精準名單測試指南](./doc/04-testing/edm-testing-guide.md) ｜ [檔案測試範本集](./doc/04-testing/templates/README.md)

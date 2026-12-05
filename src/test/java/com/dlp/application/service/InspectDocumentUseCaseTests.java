@@ -18,8 +18,10 @@ import com.dlp.application.shared.vo.MaskingMode;
 import com.dlp.application.shared.vo.PolicyId;
 import com.dlp.application.shared.vo.RiskThreshold;
 import com.dlp.application.shared.vo.SensitivityType;
-import com.dlp.config.DlpDefaultPolicyConfig;
+import com.dlp.config.config.DlpDefaultPolicyConfig;
 import com.dlp.config.init.DlpSampleDataInitializer;
+import com.dlp.config.properties.DlpEdmProperties;
+import com.dlp.infrastructure.engine.detection.edm.BloomFilterEdmEngine;
 import com.dlp.infrastructure.persistence.audit.entity.InspectionAuditEntity;
 import com.dlp.infrastructure.persistence.audit.repository.InspectionAuditJpaRepository;
 import com.dlp.infrastructure.persistence.finding.entity.InspectionFindingEntity;
@@ -64,6 +66,12 @@ class InspectDocumentUseCaseTests {
     @Autowired
     private PolicyJpaRepository policyJpaRepository;
 
+    @Autowired
+    private BloomFilterEdmEngine bloomFilterEdmEngine;
+
+    @Autowired
+    private DlpEdmProperties dlpEdmProperties;
+
     @BeforeEach
     void setUp() {
         inspectionFindingJpaRepository.deleteAll();
@@ -72,6 +80,10 @@ class InspectDocumentUseCaseTests {
 
     @AfterEach
     void tearDown() {
+        bloomFilterEdmEngine.reload(
+                dlpEdmProperties.getPrehashedFingerprints(),
+                dlpEdmProperties.getSeedValues()
+        );
         Set<String> seededIds = Set.of(
                 DlpDefaultPolicyConfig.DEFAULT_POLICY_ID,
                 DlpSampleDataInitializer.AI_STRICT_POLICY_ID,
@@ -286,6 +298,45 @@ class InspectDocumentUseCaseTests {
         InspectionGottenResult r11 = inspectTemplate(templatesDir, "11-sample-report.pdf", null);
         assertThat(r11.detectedMimeType()).isEqualTo("application/pdf");
         assertThat(r11.action()).isEqualTo(DispositionAction.BLOCK);
+    }
+
+    /**
+     * Feature: 文件檔案掃描整合 L1 企業精準名單比對（P2-9 EDM）
+     * Scenario: 上傳內含企業專屬 VIP 客編之純文字檔案時，啟用 EXACT_DATA_MATCH 之策略應即時阻斷並落盤去敏證據
+     *   Given EDM 指紋庫已載入企業專屬客編 VIP-2026-88991 且建立啟用 EXACT_DATA_MATCH 之策略
+     *   When 透過 InspectDocumentUseCase 掃描內含 VIP-2026-88991 之匯出報表檔案
+     *   Then 處置動作為 BLOCK、分數為 0.95、偵測器為 edm-bloom-filter 且明細不含明文客編
+     */
+    @Test
+    void shouldBlockDocumentContainingExactDataMatchVipCode() {
+        bloomFilterEdmEngine.reload(List.of(), List.of("VIP-2026-88991"));
+
+        PolicyGottenResult edmPolicy = createPolicyUseCase.execute(new CreatePolicyCommand(
+                "doc-edm-vip-policy",
+                "文件 VIP 精準名單防護策略",
+                true,
+                Set.of(SensitivityType.EXACT_DATA_MATCH),
+                new RiskThreshold(0.4, 0.7, 0.9),
+                DispositionAction.MASK,
+                MaskingMode.PARTIAL_MASK
+        ));
+
+        byte[] content = "seq,vip_code,note\n1,VIP-2026-88991,Q4-export".getBytes(StandardCharsets.UTF_8);
+        InspectionGottenResult result = inspectDocumentUseCase.execute(new InspectDocumentCommand(
+                edmPolicy.policyId(),
+                ContentChannel.DOCUMENT,
+                "vip-export.csv",
+                content,
+                false,
+                "doc-edm-block-001"
+        ));
+
+        assertThat(result.action()).isEqualTo(DispositionAction.BLOCK);
+        assertThat(result.highestScore()).isEqualTo(0.95);
+        assertThat(result.processedContent()).isNull();
+        assertThat(result.findings()).hasSize(1);
+        assertThat(result.findings().get(0).detectorName()).isEqualTo("edm-bloom-filter");
+        assertThat(result.findings().get(0).maskedSnippet()).doesNotContain("VIP-2026-88991");
     }
 
     private InspectionGottenResult inspectTemplate(Path dir, String fileName, PolicyId policyId) throws IOException {

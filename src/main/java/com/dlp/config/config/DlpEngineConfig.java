@@ -1,12 +1,20 @@
-package com.dlp.config;
+package com.dlp.config.config;
+
+import com.dlp.config.properties.DlpDictionaryProperties;
+import com.dlp.config.properties.DlpEdmProperties;
+import com.dlp.config.properties.DlpExtractionProperties;
 
 import com.dlp.infrastructure.engine.detection.dictionary.AhoCorasickDictionaryEngine;
+import com.dlp.infrastructure.engine.detection.edm.BloomFilterEdmEngine;
 import com.dlp.infrastructure.engine.extraction.TikaContentExtractionEngine;
 import com.dlp.infrastructure.engine.shared.DictionaryKeywordSpec;
+import com.dlp.infrastructure.engine.shared.EdmIndexConfig;
 import com.dlp.infrastructure.engine.shared.ExtractionSecurityLimits;
 import java.util.ArrayList;
 import java.util.List;
 import java.util.Map;
+import org.slf4j.Logger;
+import org.slf4j.LoggerFactory;
 import org.springframework.boot.context.properties.EnableConfigurationProperties;
 import org.springframework.context.annotation.Bean;
 import org.springframework.context.annotation.Configuration;
@@ -19,8 +27,14 @@ import org.springframework.context.annotation.Configuration;
  * 保持 {@code infrastructure/engine} 套件不直接耦合 Spring 配置註解。
  */
 @Configuration
-@EnableConfigurationProperties({DlpDictionaryProperties.class, DlpExtractionProperties.class})
+@EnableConfigurationProperties({
+        DlpDictionaryProperties.class,
+        DlpExtractionProperties.class,
+        DlpEdmProperties.class
+})
 public class DlpEngineConfig {
+
+    private static final Logger log = LoggerFactory.getLogger(DlpEngineConfig.class);
 
     /**
      * 註冊 Aho-Corasick 敏感詞典偵測引擎 Bean。
@@ -66,5 +80,47 @@ public class DlpEngineConfig {
                 properties.getMinBytesForRatioCheck()
         );
         return new TikaContentExtractionEngine(limits);
+    }
+
+    /**
+     * 註冊 Guava BloomFilter 企業精準名單比對（EDM）引擎 Bean。
+     *
+     * @param properties 外部化 EDM 鹽值、誤判率與指紋來源設定
+     * @return 初始化完成之零明文 EDM 偵測引擎
+     */
+    @Bean
+    public BloomFilterEdmEngine bloomFilterEdmEngine(DlpEdmProperties properties) {
+        EdmIndexConfig config = new EdmIndexConfig(
+                properties.isEnabled(),
+                properties.getSalt(),
+                properties.getExpectedInsertions(),
+                properties.getFpp(),
+                properties.isExactConfirmationEnabled(),
+                properties.getMatchScore(),
+                properties.getMinTokenLength(),
+                properties.isStripSeparators(),
+                properties.isEnableCjkNgram(),
+                properties.getCjkMinLen(),
+                properties.getCjkMaxLen()
+        );
+        // 啟動期組裝引擎：預先雜湊指紋會立即執行 64 碼十六進位格式檢核，seed-values 則即刻轉為加鹽雜湊（不留存明文）
+        BloomFilterEdmEngine engine = new BloomFilterEdmEngine(
+                config,
+                properties.getPrehashedFingerprints(),
+                properties.getSeedValues()
+        );
+        // 啟動狀態檢核日誌：僅輸出載入筆數與開關摘要（嚴禁記錄 salt 或任何原始 seed 條目）
+        log.info(
+                "[DLP-EDM] Initialized BloomFilterEdmEngine: enabled={}, indexedRecords={}, exactConfirmation={}, cjkNgram={}",
+                config.enabled(),
+                engine.indexedRecordCount(),
+                config.exactConfirmationEnabled(),
+                config.enableCjkNgram()
+        );
+        // 空名單防呆檢核：若 EDM 啟用但指紋數為 0，於啟動期主動告警以利排查環境變數是否遺漏
+        if (config.enabled() && engine.indexedRecordCount() == 0) {
+            log.warn("[DLP-EDM] EDM engine is enabled but 0 fingerprints are loaded; set DLP_EDM_PREHASHED_FINGERPRINTS or DLP_EDM_SEED_VALUES to activate matching.");
+        }
+        return engine;
     }
 }

@@ -1,4 +1,4 @@
-package com.dlp.config;
+package com.dlp.config.config;
 
 import com.dlp.application.port.out.DictionaryDetectorPort;
 import com.dlp.application.port.out.ExactDataMatcherPort;
@@ -33,7 +33,7 @@ public class DlpOptionalPortConfig {
     }
 
     /**
-     * 預設企業精準名單比對 No-op 適配器（待 P2-9 Guava BloomFilter 適配器覆蓋）。
+     * 預設企業精準名單比對 No-op 適配器（預設由 {@code ExactDataMatcherAdapter} 正式覆蓋，僅於未啟用時回退）。
      *
      * @return 回傳空清單之預設精準名單比對埠
      */

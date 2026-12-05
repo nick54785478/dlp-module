@@ -3,7 +3,7 @@ package com.dlp.config.init;
 import com.dlp.application.shared.vo.DispositionAction;
 import com.dlp.application.shared.vo.MaskingMode;
 import com.dlp.application.shared.vo.SensitivityType;
-import com.dlp.config.DlpDefaultPolicyConfig;
+import com.dlp.config.config.DlpDefaultPolicyConfig;
 import com.dlp.infrastructure.persistence.policy.entity.PolicyEntity;
 import com.dlp.infrastructure.persistence.policy.repository.PolicyJpaRepository;
 import com.dlp.infrastructure.persistence.rule.entity.PolicyRuleEntity;

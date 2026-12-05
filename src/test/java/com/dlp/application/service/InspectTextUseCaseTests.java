@@ -16,8 +16,10 @@ import com.dlp.application.shared.vo.MaskingMode;
 import com.dlp.application.shared.vo.PolicyId;
 import com.dlp.application.shared.vo.RiskThreshold;
 import com.dlp.application.shared.vo.SensitivityType;
-import com.dlp.config.DlpDefaultPolicyConfig;
+import com.dlp.config.config.DlpDefaultPolicyConfig;
 import com.dlp.config.init.DlpSampleDataInitializer;
+import com.dlp.config.properties.DlpEdmProperties;
+import com.dlp.infrastructure.engine.detection.edm.BloomFilterEdmEngine;
 import com.dlp.infrastructure.persistence.audit.entity.InspectionAuditEntity;
 import com.dlp.infrastructure.persistence.audit.repository.InspectionAuditJpaRepository;
 import com.dlp.infrastructure.persistence.finding.entity.InspectionFindingEntity;
@@ -55,6 +57,12 @@ class InspectTextUseCaseTests {
     @Autowired
     private PolicyJpaRepository policyJpaRepository;
 
+    @Autowired
+    private BloomFilterEdmEngine bloomFilterEdmEngine;
+
+    @Autowired
+    private DlpEdmProperties dlpEdmProperties;
+
     @BeforeEach
     void setUp() {
         inspectionFindingJpaRepository.deleteAll();
@@ -63,6 +71,10 @@ class InspectTextUseCaseTests {
 
     @AfterEach
     void tearDown() {
+        bloomFilterEdmEngine.reload(
+                dlpEdmProperties.getPrehashedFingerprints(),
+                dlpEdmProperties.getSeedValues()
+        );
         Set<String> seededIds = Set.of(
                 DlpDefaultPolicyConfig.DEFAULT_POLICY_ID,
                 DlpSampleDataInitializer.AI_STRICT_POLICY_ID,
@@ -268,5 +280,57 @@ class InspectTextUseCaseTests {
         assertThat(blockedResult.action()).isEqualTo(DispositionAction.BLOCK);
         assertThat(blockedResult.highestScore()).isEqualTo(0.95);
         assertThat(blockedResult.processedContent()).isNull();
+    }
+
+    /**
+     * Feature: 純文字掃描整合 L1 企業精準名單比對（P2-9 EDM）與跨引擎升級阻斷
+     * Scenario: 無上下文身分證單獨僅達 MASK(0.80)，但若策略啟用 EXACT_DATA_MATCH 且該證號位於 VIP 名單中，應由 EDM(0.95) 主導升級為 BLOCK
+     *   Given 已透過 BloomFilterEdmEngine 載入 VIP 身分證 A123456789 之雜湊指紋，以及一套啟用 TW_NATIONAL_ID 與 EXACT_DATA_MATCH 的策略
+     *   When 分別以預設策略（未啟用 EDM）與啟用 EDM 之策略掃描「人員編號 A123456789 已核發」
+     *   Then 預設策略回傳 MASK(0.80)，啟用 EDM 策略升級為 BLOCK(0.95) 且稽核明細同時留存 pattern-re2j 與 edm-bloom-filter 之零明文證據
+     */
+    @Test
+    void shouldUpgradeMaskToBlockWhenExactDataMatchHitsVipList() {
+        bloomFilterEdmEngine.reload(List.of(), List.of("A123456789"));
+
+        String text = "人員編號 A123456789 已核發";
+        InspectionGottenResult defaultResult = inspectTextUseCase.execute(new InspectTextCommand(
+                null,
+                ContentChannel.TEXT,
+                text,
+                false,
+                "trace-edm-default-001"
+        ));
+        assertThat(defaultResult.action()).isEqualTo(DispositionAction.MASK);
+        assertThat(defaultResult.highestScore()).isEqualTo(0.8);
+
+        PolicyGottenResult edmPolicy = createPolicyUseCase.execute(new CreatePolicyCommand(
+                "text-edm-vip-policy",
+                "VIP 精準名單防護策略",
+                true,
+                Set.of(SensitivityType.TW_NATIONAL_ID, SensitivityType.EXACT_DATA_MATCH),
+                new RiskThreshold(0.4, 0.7, 0.9),
+                DispositionAction.MASK,
+                MaskingMode.PARTIAL_MASK
+        ));
+
+        InspectionGottenResult edmResult = inspectTextUseCase.execute(new InspectTextCommand(
+                edmPolicy.policyId(),
+                ContentChannel.AI_PROMPT,
+                text,
+                false,
+                "trace-edm-block-001"
+        ));
+
+        assertThat(edmResult.action()).isEqualTo(DispositionAction.BLOCK);
+        assertThat(edmResult.highestScore()).isEqualTo(0.95);
+        assertThat(edmResult.processedContent()).isNull();
+
+        List<InspectionFindingEntity> persisted =
+                inspectionFindingJpaRepository.findByInspectionId(edmResult.inspectionId().value());
+        assertThat(persisted).hasSize(2);
+        assertThat(persisted).extracting(InspectionFindingEntity::getDetectorName)
+                .containsExactlyInAnyOrder("pattern-re2j", "edm-bloom-filter");
+        assertThat(persisted).allSatisfy(f -> assertThat(f.getMaskedSnippet()).doesNotContain("A123456789"));
     }
 }

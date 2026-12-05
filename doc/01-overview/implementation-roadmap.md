@@ -1,6 +1,6 @@
 # DLP 技術模組：功能實作優先序與落地路線圖
 
-> 本文件彙整 [dlp-architecture-and-tech-stack.md](./dlp-architecture-and-tech-stack.md)、[outbound-ports.md](../02-architecture/outbound-ports.md) 與 [persistence-entity-design.md](../02-architecture/persistence-entity-design.md) 的設計內容，定義本專案各功能的實作先後順序、依賴關係、驗收標準與追蹤清單。
+> 本文件彙整 [dlp-architecture-and-tech-stack.md](./dlp-architecture-and-tech-stack.md)、[outbound-ports.md](../02-architecture/outbound-ports.md)、[persistence-entity-design.md](../02-architecture/persistence-entity-design.md)、[exact-data-match-design.md](../02-architecture/exact-data-match-design.md) 與 [custom-pattern-rule-design.md](../02-architecture/custom-pattern-rule-design.md) 的設計內容，定義本專案各功能的實作先後順序、依賴關係、驗收標準與追蹤清單；完整中長期需求清單請參閱 [backlog.md](./backlog.md)。
 
 ---
 
@@ -55,11 +55,22 @@ flowchart TD
         T5 --> T10
     end
 
-    subgraph P3["P3: L2 本地端 AI 進階辨識 (選配)"]
-        T11["11. L2 本地 NER (ONNX + DJL + GLiNER)"]
-        T12["12. L2 本地語意複檢 (Spring AI + Ollama)"]
-        T5 --> T11
-        T5 --> T12
+    subgraph P3["P3: 規則動態化與資安治理閉環 (免發版維運)"]
+        T11["11. 可自訂正則規則庫與熱重載 (PatternRuleEntity)"]
+        T12["12. 策略覆寫生效與敏感詞典資料庫化"]
+        T13["13. 去敏稽核紀錄查詢與統計 API"]
+        T4 --> T11
+        T9 --> T11
+        T11 --> T12
+        T6 --> T12
+        T3 --> T13
+    end
+
+    subgraph P4["P4: L2 本地端 AI 進階辨識 (選配)"]
+        T14["14. L2 本地 NER (ONNX + DJL + GLiNER)"]
+        T15["15. L2 本地語意複檢 (Spring AI + Ollama)"]
+        T5 --> T14
+        T14 --> T15
     end
 ```
 
@@ -99,19 +110,31 @@ flowchart TD
 
 | 優先序 | 任務項目 | 涉及元件 / Port | 核心交付與驗收標準 |
 | :---: | :--- | :--- | :--- |
-| **P2-9** | **L1 企業精準名單比對 (EDM)** | `ExactDataMatcherPort`<br>`infrastructure/engine/detection/edm`<br>`ExactDataMatcherAdapter` | 1. 以 Guava `BloomFilter` + Salted SHA-256 實作精準名單雜湊索引與分詞比對。<br>2. 確保僅存雜湊特徵、不落地原始明文名單，並驗證誤判率控制與測試。 |
+| **P2-9** | **L1 企業精準名單比對 (EDM)** | `ExactDataMatcherPort`<br>`infrastructure/engine/detection/edm`<br>`ExactDataMatcherAdapter` | 1. 以 Guava `BloomFilter` + Salted SHA-256 + 選配二次精準確認實作零明文精準名單比對（詳見 [exact-data-match-design.md](../02-architecture/exact-data-match-design.md)）。<br>2. 實作統一正規化（NFKC / 小寫 / 去分隔符）與智慧分詞，嚴守與 `DataMaskingEngine` 零耦合並補齊測試。 |
 | **P2-10** | **外部 KMS / 加密委派整合** | `ExternalDataProtectorPort`<br>`infrastructure/external/kms`<br>`ExternalDataProtectorAdapter` | 1. 嚴守 DLP 不管金鑰邊界，對接 `DELEGATE_ENCRYPT` 處置分支。<br>2. 實作可配置之外部 KMS／Tokenization 服務呼叫轉接器（含逾時、失敗回退／阻斷策略與測試）。 |
 
 ---
 
-### P3：L2 本地端 AI 進階辨識（選配能力）
+### P3：規則動態化與資安治理閉環（免發版維運、零 AI 依賴）
 
-> **階段目標**：在 L1 效能與誤報率基準穩定後，按需掛載本地 AI 模型補足非結構化人名、地址與語意機密盲區。
+> **階段目標**：遵循「零 AI 能力先於 AI 能力」原則，在 L1 三大偵測器（規則／詞典／EDM）與 KMS 邊界完備後，將硬編碼規則與詞典升級為可由維運人員熱管理的資料驅動平台，並補齊去敏稽核檢索能力，達成正式上線所需的治理閉環。詳細設計見 [custom-pattern-rule-design.md](../02-architecture/custom-pattern-rule-design.md) 與 [backlog.md](./backlog.md)。
 
 | 優先序 | 任務項目 | 涉及元件 / Port | 核心交付與驗收標準 |
 | :---: | :--- | :--- | :--- |
-| **P3-11** | **L2 本地 NER 辨識** | `NerDetectorPort`<br>`infrastructure/engine/detection/ner`<br>`NerDetectorAdapter` | 1. 以 ONNX Runtime Java + DJL Tokenizers 載入本地 GLiNER-ONNX 模型辨識 `PERSON_NAME`、`ADDRESS`、`ORGANIZATION`。<br>2. 以屬性開關控制啟停（預設關閉／無模型檔自動回退 No-op），不影響純 L1 環境啟動。 |
-| **P3-12** | **L2 本地語意複檢** | `SemanticReviewerPort`<br>`infrastructure/external/semantic`<br>`SemanticReviewerAdapter` | 1. 以 Spring AI + 本地 Ollama 呼叫本地小模型（如 Qwen）進行合約／原始碼外洩語意複檢。<br>2. 僅在 `enableL2AiCheck = true` 且未達阻斷門檻時觸發，具備逾時控制與結構化輸出解析測試。 |
+| **P3-11** | **可自訂正則規則庫與熱重載** | `PatternRuleEntity` (`dlp_pattern_rule`)<br>`PatternRuleRepositoryPort`<br>`PatternValidatorRegistry`<br>`DlpPatternRuleController` | 1. 建立 `dlp_pattern_rule` 充血模型並於啟動時冪等預載 12 條 `builtIn=true` 預設規則。<br>2. 寫入前以 RE2/J 預檢語法，並以 `AtomicReference` 原子切換記憶體快照，零 DB 掃描延遲。<br>3. 支援 `SHANNON_ENTROPY`、`LUHN` 等驗證器代碼，免改碼擴充多雲 API Key 與跨國格式規則。 |
+| **P3-12** | **策略規則覆寫生效與敏感詞典資料庫化** | `PolicyRuleEntity` (`dlp_policy_rule`)<br>`DictionaryKeywordEntity`<br>`AhoCorasickDictionaryEngine` | 1. 讓 `dlp_policy_rule` 策略級微調（三段分數與上下文詞）於掃描期正式覆蓋全域規則預設值。<br>2. 將敏感詞典由 YAML 靜態載入升級為 DB 持久化＋REST 管理端點，異動時背景重建 `Trie` 並原子熱切換。 |
+| **P3-13** | **去敏稽核紀錄檢索與統計 API** | `ListAuditUseCase` / `GetAuditUseCase`<br>`AuditQueryService`<br>`DlpAuditController` | 1. 提供依 `traceId`、策略、通道、處置動作與時間區間分頁查詢去敏稽核主檔與明細之唯讀 API。<br>2. 補齊統計摘要查詢與嚴格零明文回歸測試，取代人工進 H2 Console 查表。 |
+
+---
+
+### P4：L2 本地端 AI 進階辨識（選配能力）
+
+> **階段目標**：在 L1 效能、誤報基準與規則治理體系穩定後，按需掛載本地 AI 模型補足非結構化人名、地址與語意機密盲區（先 NER 後語意複檢，符合執行期資料流依賴）。
+
+| 優先序 | 任務項目 | 涉及元件 / Port | 核心交付與驗收標準 |
+| :---: | :--- | :--- | :--- |
+| **P4-14** | **L2 本地 NER 辨識** | `NerDetectorPort`<br>`infrastructure/engine/detection/ner`<br>`NerDetectorAdapter` | 1. 以 ONNX Runtime Java + DJL Tokenizers 載入本地 GLiNER-ONNX 模型辨識 `PERSON_NAME`、`ADDRESS`、`ORGANIZATION`。<br>2. 以屬性開關控制啟停（預設關閉／無模型檔自動回退 No-op），不影響純 L1 環境啟動。 |
+| **P4-15** | **L2 本地語意複檢** | `SemanticReviewerPort`<br>`infrastructure/external/semantic`<br>`SemanticReviewerAdapter` | 1. 以 Spring AI + 本地 Ollama 呼叫本地小模型（如 Qwen）進行合約／原始碼外洩語意複檢（承接 L1 + NER 前序結果作為上下文）。<br>2. 僅在 `enableL2AiCheck = true` 且未達阻斷門檻時觸發，具備逾時控制與結構化輸出解析測試。 |
 
 ---
 
@@ -125,7 +148,10 @@ flowchart TD
 - [x] **P1-6**：L1 敏感詞典掃描（Aho-Corasick + `DictionaryDetectorAdapter`）
 - [x] **P1-7**：檔案解析與文件掃描（Apache Tika + ZIP Bomb 防護 + `InspectDocumentUseCase`）
 - [x] **P1-8**：表現層入口與防腐組裝（Resource + Assembler + Controller + MockMvc 測試）
-- [ ] **P2-9**：L1 企業精準名單比對（Guava `BloomFilter` + `ExactDataMatcherAdapter`）
+- [x] **P2-9**：L1 企業精準名單比對（Guava `BloomFilter` + `ExactDataMatcherAdapter`）
 - [ ] **P2-10**：外部 KMS / 加密委派整合（`ExternalDataProtectorAdapter`）
-- [ ] **P3-11**：L2 本地 NER 辨識（ONNX Runtime + DJL + `NerDetectorAdapter`）
-- [ ] **P3-12**：L2 本地語意複檢（Spring AI + Ollama + `SemanticReviewerAdapter`）
+- [ ] **P3-11**：可自訂正則規則庫與熱重載（`PatternRuleEntity` + `ValidatorRegistry` + 12 條預載 Default，見 [custom-pattern-rule-design.md](../02-architecture/custom-pattern-rule-design.md)）
+- [ ] **P3-12**：策略規則覆寫生效與敏感詞典資料庫熱重載（`PolicyRuleEntity` 接入管線 + `DictionaryKeywordEntity`）
+- [ ] **P3-13**：去敏稽核紀錄檢索與統計 API（`GET /api/v1/dlp/audits`）
+- [ ] **P4-14**：L2 本地 NER 辨識（ONNX Runtime + DJL + `NerDetectorAdapter`）
+- [ ] **P4-15**：L2 本地語意複檢（Spring AI + Ollama + `SemanticReviewerAdapter`）

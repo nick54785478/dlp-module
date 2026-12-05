@@ -1,0 +1,55 @@
+# DLP 技術模組產品與技術 Backlog
+
+> 本文件追蹤 `dlp-module` 尚未排入當前開發迭代、或排定於後續里程碑落地的架構升級、跨國／多雲擴充、維運治理與可觀測性需求。  
+> 現行階段主線與驗收標準請參照 [功能實作優先序與落地路線圖](./implementation-roadmap.md)。
+
+---
+
+## 狀態圖例
+
+| 狀態 | 說明 |
+| :---: | :--- |
+| **`Next`** | 下一個即將啟動的主線開發項目 |
+| **`Designed`** | 架構與資料模型設計已完成並落地於 `doc/`，待前置里程碑完成後排程實作 |
+| **`Planned`** | 已納入中長期路線圖，待啟動前補齊細部設計 |
+| **`Idea`** | 備選演進構想，依實際導入場景決定是否排期 |
+
+---
+
+## 1. 近期主線（P2 — 企業進階防護與外部系統整合）
+
+| 編號 | 項目名稱 | 狀態 | 前置依賴 | 目標價值與交付重點 |
+| :---: | :--- | :---: | :---: | :--- |
+| **P2-9** | **L1 企業精準名單比對（EDM）** | `Done` | P1 完成 | 已實作 Guava `BloomFilter` + Salted SHA-256 + 選配精準雜湊確認、NFKC 正規化與智慧分詞（`BloomFilterEdmEngine` + `ExactDataMatcherAdapter`）。詳見 [exact-data-match-design.md](../02-architecture/exact-data-match-design.md)。 |
+| **P2-10** | **外部 KMS / 加密委派整合** | `Next` | P1 完成 | 實作 `ExternalDataProtectorPort` 對接範例與可配置外部 KMS／Tokenization Adapter，處理 `DELEGATE_ENCRYPT` 處置分支之逾時與 Fail-Closed 安全回退。 |
+
+---
+
+## 2. P3 主線 — 規則動態化與資安治理閉環（零 AI、免發版維運）
+
+| 編號 | 項目名稱 | 狀態 | 前置依賴 | 目標價值與設計參考 |
+| :---: | :--- | :---: | :---: | :--- |
+| **P3-11** (`BL-01`) | **可自訂正則規則庫（`PatternRuleEntity` + `ValidatorRegistry`）** | `Designed` | P2-9、P2-10 | 將 `Re2jPatternDetectionEngine` 內 12 條硬編碼規則升級為 DB 持久化規則庫（預載 12 條 `builtIn=true` 預設規則）、RE2/J 寫入預檢、熱重載快照與 CRUD API，支援免發版擴充雲端金鑰與跨國規則。詳見 [custom-pattern-rule-design.md](../02-architecture/custom-pattern-rule-design.md)。 |
+| **P3-12** (`BL-02`/`03`) | **策略規則覆寫生效與敏感詞典資料庫化** | `Planned` | P3-11 | 1. 讓 `dlp_policy_rule` 策略級微調於掃描期正式覆蓋全域規則預設值。<br>2. 將 P1-6 敏感詞典從 `application.yml` 升級為 DB 持久化（`DictionaryKeywordEntity`）＋REST 管理端點，異動時背景重建 Aho-Corasick `Trie` 並原子熱切換。 |
+| **P3-13** (`BL-06`) | **去敏稽核紀錄查詢與統計 API（`GET /api/v1/dlp/audits`）** | `Planned` | P1 完成 | 提供依 `traceId`、策略、通道、處置動作與時間區間分頁檢索去敏稽核紀錄與命中明細之唯讀 Query UseCase 與 REST 端點。 |
+
+---
+
+## 3. P4 主線 — L2 本地端 AI 進階辨識（選配能力）
+
+| 編號 | 項目名稱 | 狀態 | 前置依賴 | 目標價值與交付重點 |
+| :---: | :--- | :---: | :---: | :--- |
+| **P4-14** | **L2 本地 NER 實體辨識（ONNX + DJL）** | `Planned` | P3 完成 | 載入本地 GLiNER-ONNX 模型辨識非結構化 `PERSON_NAME`、`ADDRESS`、`ORGANIZATION`，無模型檔時自動回退 No-op，且受 L1 阻斷短路保護。 |
+| **P4-15** | **L2 本地語意風險複檢（Spring AI + Ollama）** | `Planned` | P4-14 | 透過本地 Ollama 小模型（如 Qwen）複檢合約條款、原始碼外洩等純語意風險（承接 L1 + NER 結果作為上下文），具備逾時控制與結構化 JSON 解析驗證。 |
+
+---
+
+## 4. 延伸擴充與正式環境就緒（Future Backlog）
+
+| 編號 | 項目名稱 | 狀態 | 前置依賴 | 目標價值與交付重點 |
+| :---: | :--- | :---: | :---: | :--- |
+| **BL-04** | **多國法規與多雲憑證規則包** | `Planned` | P3-11 | 基於 `PatternRuleEntity` + `ValidatorRegistry` 提供開箱選配規則包：跨國（US SSN、JP My Number、EU IBAN Mod-97、SG NRIC）與多雲（Azure SAS、Slack `xoxb-`、Stripe `sk_live_`、Anthropic `sk-ant-`）。 |
+| **BL-05** | **開放式 `SensitivityType` 值物件演進（路徑 B）** | `Idea` | P3-11、BL-04 | 若跨國場景需要讓自訂區域類型直接成為策略 `enabledTypes` 一級分類，將 `SensitivityType` 由封閉 `enum` 演進為開放式 Value Object（保留內建常數）。 |
+| **BL-07** | **正式關聯式資料庫與 Schema 版本遷移** | `Planned` | P3-11 | 整合 Flyway（或 Liquibase）管理 `dlp_policy`、`dlp_policy_rule`、`dlp_pattern_rule`、`dlp_inspection_audit`、`dlp_inspection_finding` DDL 版本，提供 PostgreSQL / MySQL 正式環境 Profile。 |
+| **BL-08** | **可觀測性指標（Micrometer / Prometheus）** | `Idea` | P2 完成 | 透過 Spring Boot Actuator 暴露掃描延遲（P50/P95/P99）、各偵測器命中數、處置動作分佈（`ALLOW/AUDIT/MASK/BLOCK`）與 ZIP Bomb 攔截計數指標。 |
+| **BL-09** | **掃描件與圖片 OCR 文字擷取擴充** | `Idea` | P1-7 | 於 `TikaContentExtractionEngine` 選配整合本地 OCR（如 Tesseract），支援純圖片檔與掃描型 PDF 的文字辨識防外洩。 |

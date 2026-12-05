@@ -9,15 +9,19 @@
 ```text
 doc/
 ├── README.md                                        # 本文件：總目錄與角色閱讀導覽
-├── 01-overview/                                     # 01. 專案總覽與路線圖
+├── 01-overview/                                     # 01. 專案總覽、路線圖與 Backlog
 │   ├── dlp-architecture-and-tech-stack.md           # 系統架構定位、設計依據與技術棧規劃
-│   └── implementation-roadmap.md                    # P0–P3 功能實作優先序與驗收追蹤
+│   ├── implementation-roadmap.md                    # P0–P4 功能實作優先序與驗收追蹤
+│   └── backlog.md                                   # 產品與技術 Backlog（P3 動態規則庫、跨國擴充與維運項目）
 ├── 02-architecture/                                 # 02. 系統與資料設計
 │   ├── outbound-ports.md                            # Application 層 10 個 Outbound Port 契約設計
-│   └── persistence-entity-design.md                 # 4 張持久化資料表與充血 Entity 設計說明
+│   ├── persistence-entity-design.md                 # 4 張持久化資料表與充血 Entity 設計說明
+│   ├── exact-data-match-design.md                   # P2-9 L1 企業精準名單比對（Guava BloomFilter + Salted SHA-256）設計書
+│   └── custom-pattern-rule-design.md                # P3-11 可自訂正則規則庫（PatternRuleEntity + ValidatorRegistry）設計書
 ├── 03-mechanism/                                    # 03. 業務偵測、計分與處置維護手冊
 │   ├── text-inspection-mechanism-maintenance.md     # 純文字掃描、計分與處置機制總覽
 │   ├── dictionary-detection-mechanism.md            # P1-6 L1 敏感詞典（Aho-Corasick）運作模式手冊
+│   ├── edm-detection-mechanism.md                   # P2-9 L1 企業精準名單比對（EDM）運作模式與維護手冊
 │   └── scoring/                                     # 四階段計分細部維護手冊
 │       ├── stage-1-format-screening.md              # 階段一：格式初篩與基礎分
 │       ├── stage-2-algorithmic-validation.md        # 階段二：確定性演算法校驗與資訊熵過濾
@@ -27,6 +31,7 @@ doc/
     ├── api-testing-guide.md                         # 本機啟動、Swagger UI、H2 Console 與 cURL 測試範例
     ├── dictionary-testing-guide.md                  # P1-6 敏感詞典（Aho-Corasick）專項測試與驗收劇本
     ├── document-testing-guide.md                    # P1-7/P1-8 檔案 DLP 掃描與安全邊界專項測試指南
+    ├── edm-testing-guide.md                         # P2-9 企業精準名單比對（EDM）環境變數與專項測試指南
     └── templates/                                   # 11 份檔案 DLP 測試範本（TXT/CSV/HTML/ZIP/PDF/假副檔名/ZIP Bomb）
 ```
 
@@ -39,7 +44,8 @@ doc/
 | 文件 | 說明 |
 | :--- | :--- |
 | [dlp-architecture-and-tech-stack.md](./01-overview/dlp-architecture-and-tech-stack.md) | 專案模組定位（DLP 與 KMS 職責邊界）、雙層辨識流程（L1/L2）、業界參考標準與開源技術棧選型依據。 |
-| [implementation-roadmap.md](./01-overview/implementation-roadmap.md) | P0（MVP 文字掃描閉環）至 P3（本機 AI 語意覆核）的階段依賴關係、功能拆分與驗收清單。 |
+| [implementation-roadmap.md](./01-overview/implementation-roadmap.md) | P0（MVP 文字掃描閉環）至 P4（本機 AI 語意覆核）的階段依賴關係、功能拆分與驗收清單。 |
+| [backlog.md](./01-overview/backlog.md) | 產品與技術 Backlog：追蹤 P2–P4 主線與跨國／多雲規則包、Flyway、可觀測性、OCR 等延伸項目。 |
 
 ### 02. 系統與資料設計（`02-architecture/`）
 
@@ -47,6 +53,8 @@ doc/
 | :--- | :--- |
 | [outbound-ports.md](./02-architecture/outbound-ports.md) | 六角形架構下 10 個 Outbound Port 的職責邊界、輸入輸出契約與技術隔離規範。 |
 | [persistence-entity-design.md](./02-architecture/persistence-entity-design.md) | 策略（`PolicyEntity`）、規則（`PolicyRuleEntity`）、稽核主檔（`InspectionAuditEntity`）與命中明細（`InspectionFindingEntity`）的欄位語意、零明文原則與實際業務場景範例。 |
+| [exact-data-match-design.md](./02-architecture/exact-data-match-design.md) | **P2-9 設計規格書**：企業精準名單比對（EDM），涵蓋雙階段 BloomFilter + 精準雜湊確認、防彩虹表 Salted SHA-256、NFKC 正規化分詞與效能估算。 |
+| [custom-pattern-rule-design.md](./02-architecture/custom-pattern-rule-design.md) | **P3-11 設計規格書**：可自訂正則規則庫（`PatternRuleEntity`、`ValidatorRegistry`、12 條預載 Default、RE2/J 寫入預檢與 `AtomicReference` 熱重載架構）。 |
 
 ### 03. 業務偵測、計分與處置維護手冊（`03-mechanism/`）
 
@@ -56,6 +64,7 @@ doc/
 | :--- | :--- |
 | [text-inspection-mechanism-maintenance.md](./03-mechanism/text-inspection-mechanism-maintenance.md) | 純文字機敏資料掃描的端到端生命週期、四階段評分總覽、去敏策略與異常調校 SOP。 |
 | [dictionary-detection-mechanism.md](./03-mechanism/dictionary-detection-mechanism.md) | **P1-6 敏感詞典模組**：Aho-Corasick 自動機原理、重疊最長匹配、策略開關整合、外部化詞庫配置與對應程式碼實作。 |
+| [edm-detection-mechanism.md](./03-mechanism/edm-detection-mechanism.md) | **P2-9 企業精準名單模組（EDM）**：Guava BloomFilter 雙階段查詢、Salted SHA-256 防彩虹表與 NFKC 正規化、三類分詞、13 項環境變數維運對照、鹽值輪替 SOP 與故障排除矩陣。 |
 | [scoring/stage-1-format-screening.md](./03-mechanism/scoring/stage-1-format-screening.md) | **階段一**：12 類內建格式規則明細、中英文詞邊界行為、基礎分準則，以及 RE2/J 初篩與規則表程式碼實作。 |
 | [scoring/stage-2-algorithmic-validation.md](./03-mechanism/scoring/stage-2-algorithmic-validation.md) | **階段二**：台灣身分證縣市表、新舊居留證、2023 統一編號新制、Luhn、私有 IP、資訊熵公式、手算範例與對應驗證器程式碼。 |
 | [scoring/stage-3-context-window-scoring.md](./03-mechanism/scoring/stage-3-context-window-scoring.md) | **階段三**：±32 字元上下文視窗截取公式、12 類中英文關聯關鍵字表、三位四捨五入封頂、證據去敏與對應程式碼實作。 |
@@ -68,6 +77,7 @@ doc/
 | [api-testing-guide.md](./04-testing/api-testing-guide.md) | 本機啟動步驟、預設預載資料、OpenAPI / Swagger UI 與 H2 Console 入口，以及文字掃描、檔案掃描與策略 CRUD 的完整測試腳本。 |
 | [dictionary-testing-guide.md](./04-testing/dictionary-testing-guide.md) | **敏感詞典專項測試**：策略開關隔離、兩級權重計分、中英文大小寫、RE2/J 跨引擎匯流、檔案上傳聯動、自訂詞庫與 H2 稽核驗證 SQL。 |
 | [document-testing-guide.md](./04-testing/document-testing-guide.md) | **檔案 DLP 專項測試**：對接 11 份現成範本檔，完整涵蓋 TXT/CSV/HTML/PDF/ZIP 抽字、假副檔名識破、空檔／大檔／深層巢狀／ZIP Bomb 防護、批次測試腳本與 H2 稽核驗證。 |
+| [edm-testing-guide.md](./04-testing/edm-testing-guide.md) | **EDM 精準名單專項測試**：涵蓋 `DLP_EDM_*` 環境變數啟動、預先雜湊指紋零明文模式、防全形／大小寫／分隔符繞過、跨引擎升級阻斷、CSV 聯動與 H2 稽核 SQL。 |
 | [templates/README.md](./04-testing/templates/README.md) | **檔案 DLP 測試範本集**：收錄 11 份可直接上傳測試的範本檔（TXT、CSV、HTML、PDF、ZIP、假副檔名、深層巢狀與無害模擬 ZIP Bomb）與預期結果對照。 |
 
 ---

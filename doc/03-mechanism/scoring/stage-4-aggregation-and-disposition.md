@@ -113,7 +113,7 @@ $$\text{highestScore} = \begin{cases} 0.0 & \text{若有效命中筆數為 } 0 \
 | 分層偵測（RE2/J + Aho-Corasick 匯流）與 L2 效能短路 | [InspectTextCommandService.java](../../../src/main/java/com/dlp/application/service/InspectTextCommandService.java) | `L306-L344` |
 | 四段區間決策（`decideDisposition`）與處置執行（`applyDisposition`） | [InspectTextCommandService.java](../../../src/main/java/com/dlp/application/service/InspectTextCommandService.java) | `L362-L408` |
 | 多筆重疊區間合併與三種無金鑰不可逆遮罩模式 | [DataMaskingEngine.java](../../../src/main/java/com/dlp/infrastructure/engine/masking/DataMaskingEngine.java) | `L35-L153` |
-| 預設策略 `policy-default-tw` 門檻初始化 | [DlpDefaultPolicyConfig.java](../../../src/main/java/com/dlp/config/DlpDefaultPolicyConfig.java) | `L56-L70` |
+| 預設策略 `policy-default-tw` 門檻初始化 | [DlpDefaultPolicyConfig.java](../../../src/main/java/com/dlp/config/config/DlpDefaultPolicyConfig.java) | `L56-L70` |
 | 示範策略 `policy-ai-strict`、`policy-internal-audit` 門檻初始化 | [DlpSampleDataInitializer.java](../../../src/main/java/com/dlp/config/init/DlpSampleDataInitializer.java) | `L73-L132` |
 
 ### 5.2 雜訊過濾、排序、最大值彙整與稽核落盤（`InspectTextCommandService.java:L248-L282`）

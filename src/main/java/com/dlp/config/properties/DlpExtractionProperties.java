@@ -1,4 +1,4 @@
-package com.dlp.config;
+package com.dlp.config.properties;
 
 import org.springframework.boot.context.properties.ConfigurationProperties;
 

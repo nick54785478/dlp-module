@@ -10,7 +10,7 @@ import static org.springframework.test.web.servlet.request.MockMvcRequestBuilder
 import static org.springframework.test.web.servlet.result.MockMvcResultMatchers.jsonPath;
 import static org.springframework.test.web.servlet.result.MockMvcResultMatchers.status;
 
-import com.dlp.config.DlpDefaultPolicyConfig;
+import com.dlp.config.config.DlpDefaultPolicyConfig;
 import com.dlp.config.init.DlpSampleDataInitializer;
 import com.dlp.infrastructure.persistence.audit.repository.InspectionAuditJpaRepository;
 import com.dlp.infrastructure.persistence.finding.repository.InspectionFindingJpaRepository;

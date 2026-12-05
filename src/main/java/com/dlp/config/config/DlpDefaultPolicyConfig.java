@@ -1,4 +1,4 @@
-package com.dlp.config;
+package com.dlp.config.config;
 
 import com.dlp.application.shared.vo.DispositionAction;
 import com.dlp.application.shared.vo.MaskingMode;

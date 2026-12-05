@@ -12,6 +12,7 @@
 | **階段三** | [上下文視窗加權與單筆分數封頂](./scoring/stage-3-context-window-scoring.md) | ±32 字元視窗公式、12 類完整中英文關鍵字表、四捨五入封頂與誤加權調校 |
 | **階段四** | [風險彙整、四段門檻決策與處置規則](./scoring/stage-4-aggregation-and-disposition.md) | 最高分彙整原則、跨引擎聯集保留、四段開閉區間、多命中混合演算與 3 套預設策略行為矩陣 |
 | **敏感詞典** | [L1 敏感詞典掃描模組（Aho-Corasick）](./dictionary-detection-mechanism.md) | 無固定格式之企業機密詞彙單趟比對、最長不重疊匹配、與結構化規則之協作匯流規則 |
+| **精準名單** | [L1 企業精準名單比對模組（EDM）](./edm-detection-mechanism.md) | Guava BloomFilter + Salted SHA-256 零明文名單比對、NFKC 防繞過正規化、環境變數維護與故障排查 |
 
 ---
 

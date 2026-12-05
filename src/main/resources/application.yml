@@ -1,57 +1,130 @@
+# ==============================================================================
+# DLP 技術模組應用程式組態（application.yml）
+# ==============================================================================
+
 spring:
   application:
+    # 應用程式名稱（顯示於日誌與 Actuator 健康資訊）
     name: dlp-module
+
   servlet:
     multipart:
+      # HTTP 檔案上傳單檔上限（略高於 dlp.extraction.max-file-size-bytes，讓業務層可回傳精準 413 錯誤碼）
       max-file-size: 12MB
+      # 單次 Multipart 請求總大小上限
       max-request-size: 12MB
+
   datasource:
+    # 本機開發／驗證用 H2 記憶體資料庫（DB_CLOSE_DELAY=-1 確保測試期間連線不清空資料）
     url: jdbc:h2:mem:testdb;DB_CLOSE_DELAY=-1;DB_CLOSE_ON_EXIT=FALSE
     driver-class-name: org.h2.Driver
     username: sa
     password:
+
   h2:
     console:
+      # 啟用本機 H2 Web 查詢介面（正式環境建議關閉）
       enabled: true
+      # 入口網址：http://localhost:8080/h2-console
       path: /h2-console
+
   jpa:
+    # 關閉 OSIV（Open Session in View），避免 Web 層意外持有資料庫連線
     open-in-view: false
     hibernate:
+      # 自動同步資料表結構（本機 H2 開發用；正式環境建議改為 validate 並搭配 Flyway）
       ddl-auto: update
     properties:
       hibernate:
+        # 格式化輸出之 SQL 便於除錯
         format_sql: true
+
   ai:
     ollama:
+      # L2 本地語意複檢（P4-15 選配）對接之本機 Ollama 服務位址
       base-url: http://localhost:11434
       init:
+        # 嚴禁啟動時自動嘗試連網下載模型，確保完全地端／離線環境可正常啟動
         pull-model-strategy: never
 
 server:
+  # 內嵌 Web 伺服器監聽埠號
   port: 8080
 
 management:
   endpoints:
     web:
       exposure:
+        # 開放健康檢查（/actuator/health）與應用資訊（/actuator/info）端點
         include: health,info
 
 springdoc:
   api-docs:
+    # OpenAPI 3 規格 JSON 輸出路徑
     path: /v3/api-docs
   swagger-ui:
+    # Swagger UI 互動測試介面路徑：http://localhost:8080/swagger-ui.html
     path: /swagger-ui.html
+    # 依 HTTP 方法排序端點，並依 Tag 字母順序排列
     operations-sorter: method
     tags-sorter: alpha
 
+# ==============================================================================
+# DLP 核心引擎外部化設定（對應 com.dlp.config.properties.*Properties）
+# ==============================================================================
 dlp:
+  # L1 敏感詞典偵測引擎（Aho-Corasick 自動機，對應 DlpDictionaryProperties）
   dictionary:
+    # 是否啟用敏感詞典掃描引擎
     enabled: true
+    # 一般敏感詞彙（keywords）命中時之預設信心分數（0.0 ~ 1.0）
     default-score: 0.75
+
+  # 檔案內容擷取與安全邊界防護（Apache Tika 4.2.0，對應 DlpExtractionProperties）
   extraction:
+    # 單檔允許之最大原始位元組體積（預設 10 MB = 10,485,760 bytes）
     max-file-size-bytes: 10485760
+    # 單次檔案解析最多抽取的純文字字元數（超過自動截斷並續掃，防 OOM）
     max-extracted-chars: 200000
+    # ZIP 壓縮檔允許的最大巢狀遞迴層數（超過回傳 HTTP 422）
     max-archive-depth: 3
+    # ZIP 壓縮檔跨層級允許的最大檔案條目總數（超過回傳 HTTP 422）
     max-archive-entries: 100
+    # ZIP 解壓縮後允許的累計最大位元組數（預設 50 MB，防 ZIP Bomb）
     max-uncompressed-archive-bytes: 52428800
+    # ZIP 最大允許膨脹倍數（累計解壓大小 / 原始壓縮檔大小，超過即判定 ZIP Bomb 攔截）
     max-compression-ratio: 100.0
+
+  # L1 企業精準名單比對引擎（Guava BloomFilter + Salted SHA-256，對應 DlpEdmProperties）
+  edm:
+    # 全域啟停開關（環境變數：DLP_EDM_ENABLED）
+    enabled: ${DLP_EDM_ENABLED:true}
+    # 企業專屬雜湊鹽值，用於防範彩虹表反推（正式環境務必以環境變數 DLP_EDM_SALT 注入機密值）
+    salt: "${DLP_EDM_SALT:dev-local-edm-salt-change-in-prod}"
+    # 預估載入名單筆數，供 BloomFilter 計算最佳位元陣列容量（環境變數：DLP_EDM_EXPECTED_INSERTIONS）
+    expected-insertions: ${DLP_EDM_EXPECTED_INSERTIONS:100000}
+    # BloomFilter 目標假陽性率（0.001 = 0.1%；環境變數：DLP_EDM_FPP）
+    fpp: ${DLP_EDM_FPP:0.001}
+    # 是否啟用第二道精準雜湊集合確認（true 可達 0% 假陽性；百萬筆以上超大名單可設 false 省記憶體）
+    exact-confirmation-enabled: ${DLP_EDM_EXACT_CONFIRMATION_ENABLED:true}
+    # 命中企業精準名單時賦予之信心分數（預設 0.95，標準策略下直接觸發 BLOCK）
+    match-score: ${DLP_EDM_MATCH_SCORE:0.95}
+    # 候選 Token 正規化後之最小字元長度（過濾高頻無意義短詞；環境變數：DLP_EDM_MIN_TOKEN_LENGTH）
+    min-token-length: ${DLP_EDM_MIN_TOKEN_LENGTH:6}
+    # 正規化時是否移除連字號與空白，讓不同格式卡號／手機號對應同一指紋（環境變數：DLP_EDM_STRIP_SEPARATORS）
+    strip-separators: ${DLP_EDM_STRIP_SEPARATORS:true}
+    # 是否啟用中文連續漢字滑動視窗分詞（比對純中文 VIP 姓名時開啟；環境變數：DLP_EDM_ENABLE_CJK_NGRAM）
+    enable-cjk-ngram: ${DLP_EDM_ENABLE_CJK_NGRAM:false}
+    # 中文滑動視窗最小字數（環境變數：DLP_EDM_CJK_MIN_LEN）
+    cjk-min-len: ${DLP_EDM_CJK_MIN_LEN:2}
+    # 中文滑動視窗最大字數（環境變數：DLP_EDM_CJK_MAX_LEN）
+    cjk-max-len: ${DLP_EDM_CJK_MAX_LEN:4}
+    # 來源端預先加鹽計算之 64 碼小寫 SHA-256 指紋清單（推薦正式環境透過 DLP_EDM_PREHASHED_FINGERPRINTS 逗號分隔注入）
+    # 【預設本機測試資料】對應 VIP-PREHASH-0001（以預設鹽 dev-local-edm-salt-change-in-prod 計算 SHA-256("dev-local-edm-salt-change-in-prod:vipprehash0001")）
+    # 【啟動檢核提醒】每筆必須為嚴格 64 碼十六進位字元（由 EdmTokenNormalizer.normalizePrehashedFingerprint 檢核）；
+    #               正式環境若更換 DLP_EDM_SALT，須同步以新鹽重算所有指紋並覆寫此環境變數（或設為空字串停用預設測試指紋）
+    prehashed-fingerprints: ${DLP_EDM_PREHASHED_FINGERPRINTS:655bdb2b009ec754780e186f51e01f741896f558781cfc5eb1b654f2cc9317fd}
+    # 本機開發／驗收測試用條目（啟動期即刻轉為雜湊指紋，引擎記憶體不留明文；環境變數：DLP_EDM_SEED_VALUES）
+    # 【預設本機測試資料】開箱即內建 4 筆驗收名單（VIP 身分證、高管信箱、專屬客編、VIP 卡號），對應 edm-testing-guide.md 全劇本；
+    #               因預設策略 policy-default-tw 未勾選 EXACT_DATA_MATCH，不會影響一般掃描；正式環境請設為空字串並改用 prehashed-fingerprints
+    seed-values: ${DLP_EDM_SEED_VALUES:A123456789,vip.ceo@corp.tw,VIP-2026-88991,4532015112830366}
