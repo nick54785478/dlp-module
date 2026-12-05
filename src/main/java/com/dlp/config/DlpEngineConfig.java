@@ -1,10 +1,9 @@
 package com.dlp.config;
 
 import com.dlp.infrastructure.engine.detection.dictionary.AhoCorasickDictionaryEngine;
-import com.dlp.infrastructure.engine.detection.dictionary.DictionaryKeywordSpec;
-import com.dlp.infrastructure.engine.extraction.ExtractionSecurityLimits;
 import com.dlp.infrastructure.engine.extraction.TikaContentExtractionEngine;
-import com.dlp.infrastructure.engine.masking.DataMaskingEngine;
+import com.dlp.infrastructure.engine.shared.DictionaryKeywordSpec;
+import com.dlp.infrastructure.engine.shared.ExtractionSecurityLimits;
 import java.util.ArrayList;
 import java.util.List;
 import java.util.Map;
@@ -26,15 +25,11 @@ public class DlpEngineConfig {
     /**
      * 註冊 Aho-Corasick 敏感詞典偵測引擎 Bean。
      *
-     * @param properties        外部化詞典關鍵字與權重設定
-     * @param dataMaskingEngine 無金鑰去敏遮罩引擎
+     * @param properties 外部化詞典關鍵字與權重設定
      * @return 預編譯完成的敏感詞典引擎
      */
     @Bean
-    public AhoCorasickDictionaryEngine ahoCorasickDictionaryEngine(
-            DlpDictionaryProperties properties,
-            DataMaskingEngine dataMaskingEngine
-    ) {
+    public AhoCorasickDictionaryEngine ahoCorasickDictionaryEngine(DlpDictionaryProperties properties) {
         List<DictionaryKeywordSpec> specs = new ArrayList<>();
         for (String keyword : properties.getKeywords()) {
             if (keyword != null && !keyword.isBlank()) {
@@ -49,8 +44,7 @@ public class DlpEngineConfig {
         return new AhoCorasickDictionaryEngine(
                 properties.isEnabled(),
                 properties.getDefaultScore(),
-                specs,
-                dataMaskingEngine
+                specs
         );
     }
 

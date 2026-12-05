@@ -1,11 +1,10 @@
 package com.dlp.infrastructure.engine.detection.pattern;
 
-import com.dlp.application.shared.dto.DetectionFindingGottenResult;
 import com.dlp.application.shared.vo.ConfidenceScore;
-import com.dlp.application.shared.vo.MaskingMode;
 import com.dlp.application.shared.vo.SensitivityType;
 import com.dlp.application.shared.vo.TextSpan;
-import com.dlp.infrastructure.engine.masking.DataMaskingEngine;
+import com.dlp.infrastructure.engine.shared.DetectionMatch;
+import com.dlp.infrastructure.engine.shared.PatternRuleSpec;
 import com.google.re2j.Matcher;
 import com.google.re2j.Pattern;
 import org.springframework.stereotype.Component;
@@ -15,17 +14,17 @@ import java.util.EnumMap;
 import java.util.List;
 import java.util.Locale;
 import java.util.Map;
-import java.util.Objects;
 import java.util.Set;
 
 /**
  * L1 結構化機敏資料偵測引擎（Google RE2/J + 演算法校驗 + 上下文視窗加權）。
  * <p>
- * 本類別是實際執行「機敏資料偵測」的核心引擎：
+ * 本類別是實際執行「結構化機敏資料偵測」的核心引擎，專司偵測與評分、不耦合遮罩引擎：
  * <ol>
  *   <li>建構時預先編譯全部 12 類結構化機敏規則（使用 Google RE2/J 線性自動機，徹底杜絕 ReDoS 回溯風險）。</li>
  *   <li>掃描時僅依據策略傳入之 {@code enabledTypes} 開關清單，從規則表取出對應規則逐一比對。</li>
- *   <li>每筆候選命中依序通過：格式初篩 → 演算法校驗（失敗即淘汰）→ 上下文視窗加權 → 產生去敏證據片段。</li>
+ *   <li>每筆候選命中依序通過：格式初篩 → 演算法校驗（失敗即淘汰）→ 上下文視窗加權 → 輸出純粹之 {@link DetectionMatch}，
+ *       後續交由 {@code infrastructure/adapter} 統一協調遮罩引擎組裝零明文證據片段。</li>
  * </ol>
  */
 @Component
@@ -52,22 +51,14 @@ public class Re2jPatternDetectionEngine {
     private static final double MIN_JWT_ENTROPY = 3.5;
 
     /**
-     * 去敏遮罩引擎（供產出不含明文之 {@code maskedSnippet} 使用）
-     */
-    private final DataMaskingEngine dataMaskingEngine;
-
-    /**
      * 以機敏分類為鍵的預編譯規則查找表（於建構時初始化為不可變 Map）
      */
     private final Map<SensitivityType, PatternRuleSpec> ruleRegistry;
 
     /**
      * 建立並預編譯所有 L1 結構化機敏偵測規則。
-     *
-     * @param dataMaskingEngine 去敏遮罩引擎（用於產出安全之 {@code maskedSnippet}）
      */
-    public Re2jPatternDetectionEngine(DataMaskingEngine dataMaskingEngine) {
-        this.dataMaskingEngine = Objects.requireNonNull(dataMaskingEngine, "dataMaskingEngine must not be null");
+    public Re2jPatternDetectionEngine() {
         this.ruleRegistry = buildDefaultRules();
     }
 
@@ -79,15 +70,15 @@ public class Re2jPatternDetectionEngine {
      *
      * @param content      待掃描純文字內容
      * @param enabledTypes 策略啟用偵測的機敏資料分類集合（開關清單）
-     * @return 所有通過演算法校驗之命中明細清單（每筆皆已附帶綜合信心分數與去敏證據片段）
+     * @return 所有通過演算法校驗之純命中結果清單（每筆包含分類、區間與綜合信心分數）
      */
-    public List<DetectionFindingGottenResult> scan(String content, Set<SensitivityType> enabledTypes) {
+    public List<DetectionMatch> scan(String content, Set<SensitivityType> enabledTypes) {
         if (content == null || content.isEmpty() || enabledTypes == null || enabledTypes.isEmpty()) {
             return List.of();
         }
         // 預先轉小寫一份，供所有規則的上下文視窗比對重複使用，避免迴圈內反覆配置字串
         String lowerContent = content.toLowerCase(Locale.ROOT);
-        List<DetectionFindingGottenResult> findings = new ArrayList<>();
+        List<DetectionMatch> matches = new ArrayList<>();
 
         // 依策略勾選的分類逐一查表執行對應偵測規則
         for (SensitivityType type : enabledTypes) {
@@ -116,20 +107,18 @@ public class Re2jPatternDetectionEngine {
                 // 第三段（上下文視窗加權）：檢查命中位置前後各 32 字元是否出現關聯語境關鍵字
                 boolean contextMatched = hasContextKeyword(lowerContent, start, end, spec.contextKeywords());
 
-                // 彙整三段分數（上限 1.0），並當場將原始明文去敏為安全證據片段
+                // 彙整三段分數（上限 1.0），輸出純 DetectionMatch（去敏證據交由 adapter 層統一產出）
                 double totalScore = calculateScore(spec, validationPassed, contextMatched);
-                String maskedSnippet = buildMaskedSnippet(spec.sensitivityType(), matchedText);
 
-                findings.add(new DetectionFindingGottenResult(
+                matches.add(new DetectionMatch(
                     spec.sensitivityType(),
                     new TextSpan(start, end),
                     new ConfidenceScore(totalScore),
-                    DETECTOR_NAME,
-                    maskedSnippet
+                    DETECTOR_NAME
                 ));
             }
         }
-        return findings;
+        return matches;
     }
 
     /**
@@ -174,22 +163,6 @@ public class Re2jPatternDetectionEngine {
             }
         }
         return false;
-    }
-
-    /**
-     * 將單筆命中原文即時轉為不可逆去敏證據片段，確保應用層 DTO 與稽核表不留存明文。
-     * <p>
-     * 私鑰與資料庫連線字串風險極高，一律採全遮蔽（{@code FULL_REDACT}）；其餘類型採部分遮罩（{@code PARTIAL_MASK}）。
-     *
-     * @param type        命中的機敏資料分類
-     * @param matchedText 命中的原始字串片段
-     * @return 格式為 {@code "<分類代碼>:<去敏片段>"} 的安全證據字串
-     */
-    private String buildMaskedSnippet(SensitivityType type, String matchedText) {
-        MaskingMode mode = (type == SensitivityType.PRIVATE_KEY || type == SensitivityType.CONNECTION_STRING)
-            ? MaskingMode.FULL_REDACT
-            : MaskingMode.PARTIAL_MASK;
-        return type.name() + ":" + dataMaskingEngine.maskSegment(matchedText, mode);
     }
 
     /**

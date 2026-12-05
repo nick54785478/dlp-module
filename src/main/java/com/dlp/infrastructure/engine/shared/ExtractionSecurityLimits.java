@@ -1,4 +1,6 @@
-package com.dlp.infrastructure.engine.extraction;
+package com.dlp.infrastructure.engine.shared;
+
+import com.dlp.infrastructure.engine.extraction.TikaContentExtractionEngine;
 
 /**
  * 檔案擷取安全上限不可變設定值（Pure Value Carrier）。

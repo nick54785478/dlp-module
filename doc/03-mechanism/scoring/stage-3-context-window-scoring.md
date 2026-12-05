@@ -75,34 +75,29 @@ $$\text{最終單筆分數} = \min\!\Big(1.0,\; \text{round}_3(\text{基礎分} 
 
 | 職責 | 原始碼檔案 | 行號範圍 |
 | :--- | :--- | :---: |
-| 上下文視窗半徑常數（`32` 字元） | [Re2jPatternDetectionEngine.java](../../../src/main/java/com/dlp/infrastructure/engine/detection/pattern/Re2jPatternDetectionEngine.java) | `L42` |
-| 第三段視窗判定、分數封頂與命中物件封裝 | [Re2jPatternDetectionEngine.java](../../../src/main/java/com/dlp/infrastructure/engine/detection/pattern/Re2jPatternDetectionEngine.java) | `L116-L130` |
-| 三段計分四捨五入與 `1.0` 封頂（`calculateScore`） | [Re2jPatternDetectionEngine.java](../../../src/main/java/com/dlp/infrastructure/engine/detection/pattern/Re2jPatternDetectionEngine.java) | `L143-L153` |
-| ±32 字元視窗截取與關鍵字比對（`hasContextKeyword`） | [Re2jPatternDetectionEngine.java](../../../src/main/java/com/dlp/infrastructure/engine/detection/pattern/Re2jPatternDetectionEngine.java) | `L164-L177` |
-| 單筆命中即時去敏證據組裝（`buildMaskedSnippet`） | [Re2jPatternDetectionEngine.java](../../../src/main/java/com/dlp/infrastructure/engine/detection/pattern/Re2jPatternDetectionEngine.java) | `L188-L193` |
+| 上下文視窗半徑常數（`32` 字元） | [Re2jPatternDetectionEngine.java](../../../src/main/java/com/dlp/infrastructure/engine/detection/pattern/Re2jPatternDetectionEngine.java) | `L39` |
+| 第三段視窗判定、分數封頂與純命中封裝（`DetectionMatch`） | [Re2jPatternDetectionEngine.java](../../../src/main/java/com/dlp/infrastructure/engine/detection/pattern/Re2jPatternDetectionEngine.java) | `L106-L120` |
+| 三段計分四捨五入與 `1.0` 封頂（`calculateScore`） | [Re2jPatternDetectionEngine.java](../../../src/main/java/com/dlp/infrastructure/engine/detection/pattern/Re2jPatternDetectionEngine.java) | `L131-L141` |
+| ±32 字元視窗截取與關鍵字比對（`hasContextKeyword`） | [Re2jPatternDetectionEngine.java](../../../src/main/java/com/dlp/infrastructure/engine/detection/pattern/Re2jPatternDetectionEngine.java) | `L152-L165` |
+| 統一證據去敏規則（`buildMaskedSnippet`）與適配層組裝 | [DataMaskingEngine.java](../../../src/main/java/com/dlp/infrastructure/engine/masking/DataMaskingEngine.java) ｜ [DetectionFindingAssembler.java](../../../src/main/java/com/dlp/infrastructure/adapter/DetectionFindingAssembler.java) | `L112-L130` |
 | 信心分數 `[0.0, 1.0]` 值物件不變量驗證 | [ConfidenceScore.java](../../../src/main/java/com/dlp/application/shared/vo/ConfidenceScore.java) | `L11-L24` |
 
-### 5.2 上下文視窗比對、分數封頂與去敏片段產出（`Re2jPatternDetectionEngine.java`）
+### 5.2 上下文視窗比對、分數封頂與統一證據去敏
 
 ```java
-// 視窗半徑常數（L42）
+// Re2jPatternDetectionEngine.java — 專司上下文加權與分數封頂，輸出純 DetectionMatch
 private static final int CONTEXT_WINDOW_RADIUS = 32;
 
-// 掃描迴圈內的第三段整合呼叫（L116-L129）
 boolean contextMatched = hasContextKeyword(lowerContent, start, end, spec.contextKeywords());
-
 double totalScore = calculateScore(spec, validationPassed, contextMatched);
-String maskedSnippet = buildMaskedSnippet(spec.sensitivityType(), matchedText);
 
-findings.add(new DetectionFindingGottenResult(
+matches.add(new DetectionMatch(
     spec.sensitivityType(),
     new TextSpan(start, end),
     new ConfidenceScore(totalScore),
-    DETECTOR_NAME,
-    maskedSnippet
+    DETECTOR_NAME
 ));
 
-// 三段式評分計算：取小數點後三位並封頂 1.0（L143-L153）
 private double calculateScore(PatternRuleSpec spec, boolean validationPassed, boolean contextMatched) {
     double score = spec.baseScore();
     if (validationPassed) {
@@ -115,7 +110,6 @@ private double calculateScore(PatternRuleSpec spec, boolean validationPassed, bo
     return Math.min(1.0, Math.round(score * 1000.0) / 1000.0);
 }
 
-// 截取 [max(0, start - 32), min(L, end + 32)) 視窗並不分大小寫比對關鍵字（L164-L177）
 private boolean hasContextKeyword(String lowerContent, int start, int end, List<String> keywords) {
     if (keywords == null || keywords.isEmpty()) {
         return false;
@@ -131,12 +125,13 @@ private boolean hasContextKeyword(String lowerContent, int start, int end, List<
     return false;
 }
 
-// 即時產出不含明文之安全證據片段（L188-L193）
-private String buildMaskedSnippet(SensitivityType type, String matchedText) {
+// DataMaskingEngine.java — 集中於遮罩引擎維護統一證據去敏規則（由 adapter 層協調呼叫）
+public String buildMaskedSnippet(SensitivityType type, String matchedText) {
+    Objects.requireNonNull(type, "type must not be null");
     MaskingMode mode = (type == SensitivityType.PRIVATE_KEY || type == SensitivityType.CONNECTION_STRING)
-        ? MaskingMode.FULL_REDACT
-        : MaskingMode.PARTIAL_MASK;
-    return type.name() + ":" + dataMaskingEngine.maskSegment(matchedText, mode);
+            ? MaskingMode.FULL_REDACT
+            : MaskingMode.PARTIAL_MASK;
+    return type.name() + ":" + maskSegment(matchedText, mode);
 }
 ```
 

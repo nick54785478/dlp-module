@@ -1,4 +1,4 @@
-package com.dlp.infrastructure.engine.detection.dictionary;
+package com.dlp.infrastructure.engine.shared;
 
 /**
  * 敏感詞典單筆關鍵字規格（Pure Data Carrier）。

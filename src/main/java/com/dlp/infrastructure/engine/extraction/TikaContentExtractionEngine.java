@@ -3,6 +3,7 @@ package com.dlp.infrastructure.engine.extraction;
 import com.dlp.application.shared.dto.ExtractedContentGottenResult;
 import com.dlp.application.shared.exception.DocumentExtractionException;
 import com.dlp.application.shared.exception.DocumentExtractionException.Reason;
+import com.dlp.infrastructure.engine.shared.ExtractionSecurityLimits;
 import java.io.ByteArrayInputStream;
 import java.io.ByteArrayOutputStream;
 import java.io.IOException;

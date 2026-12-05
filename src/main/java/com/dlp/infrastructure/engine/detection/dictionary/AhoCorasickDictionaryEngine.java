@@ -1,18 +1,16 @@
 package com.dlp.infrastructure.engine.detection.dictionary;
 
-import com.dlp.application.shared.dto.DetectionFindingGottenResult;
 import com.dlp.application.shared.vo.ConfidenceScore;
-import com.dlp.application.shared.vo.MaskingMode;
 import com.dlp.application.shared.vo.SensitivityType;
 import com.dlp.application.shared.vo.TextSpan;
-import com.dlp.infrastructure.engine.masking.DataMaskingEngine;
+import com.dlp.infrastructure.engine.shared.DetectionMatch;
+import com.dlp.infrastructure.engine.shared.DictionaryKeywordSpec;
 import java.util.ArrayList;
 import java.util.Collection;
 import java.util.HashMap;
 import java.util.List;
 import java.util.Locale;
 import java.util.Map;
-import java.util.Objects;
 import org.ahocorasick.trie.Emit;
 import org.ahocorasick.trie.Trie;
 
@@ -21,7 +19,8 @@ import org.ahocorasick.trie.Trie;
  * <p>
  * 以線性時間複雜度 {@code O(N + M + Z)} 一次掃描待檢文本並同時比對大量企業機密等級標記、
  * 內部專案代號與敏感黑名單詞彙（不分英文大小寫且自動排除重疊子詞，優先保留最長詞彙）。
- * 每筆命中皆即時產出不含原始明文之去敏證據片段，嚴守零明文稽核原則。
+ * 本引擎專司純粹詞典偵測並輸出 {@link DetectionMatch}，不耦合遮罩引擎；去敏證據由
+ * {@code infrastructure/adapter} 統一協調組裝。
  */
 public class AhoCorasickDictionaryEngine {
 
@@ -30,32 +29,44 @@ public class AhoCorasickDictionaryEngine {
      */
     public static final String DETECTOR_NAME = "dictionary-aho-corasick";
 
+    /**
+     * 全域詞典引擎開關；設為 {@code false} 時 {@link #scan(String)} 直接短路回傳空清單
+     */
     private final boolean enabled;
+
+    /**
+     * 預設命中信心分數（0.0 ~ 1.0）；當命中詞彙於 {@link #keywordScores} 查無專屬權重時作為保底分數
+     */
     private final double defaultScore;
-    private final DataMaskingEngine dataMaskingEngine;
+
+    /**
+     * 關鍵字風險權重對照表（不可變 Map）；鍵為轉小寫正規化後的敏感詞，值為對應信心分數（同詞重複時取較高分）
+     */
     private final Map<String, Double> keywordScores;
+
+    /**
+     * 啟動期預編譯完成的不可變 Aho-Corasick 前綴樹自動機（支援單趟線性掃描、忽略大小寫與最長不重疊匹配）；
+     * 若詞庫為空則為 {@code null}
+     */
     private final Trie trie;
 
     /**
      * 建立並預編譯 Aho-Corasick 敏感詞典偵測引擎。
      *
-     * @param enabled           是否啟用詞典引擎
-     * @param defaultScore      預設命中信心分數（0.0 ~ 1.0）
-     * @param keywordSpecs      欲編譯之敏感關鍵字規格清單
-     * @param dataMaskingEngine 無金鑰去敏遮罩引擎（供產出安全 {@code maskedSnippet}）
+     * @param enabled      是否啟用詞典引擎
+     * @param defaultScore 預設命中信心分數（0.0 ~ 1.0）
+     * @param keywordSpecs 欲編譯之敏感關鍵字規格清單
      */
     public AhoCorasickDictionaryEngine(
             boolean enabled,
             double defaultScore,
-            List<DictionaryKeywordSpec> keywordSpecs,
-            DataMaskingEngine dataMaskingEngine
+            List<DictionaryKeywordSpec> keywordSpecs
     ) {
         if (Double.isNaN(defaultScore) || defaultScore < 0.0 || defaultScore > 1.0) {
             throw new IllegalArgumentException("defaultScore must be between 0.0 and 1.0");
         }
         this.enabled = enabled;
         this.defaultScore = defaultScore;
-        this.dataMaskingEngine = Objects.requireNonNull(dataMaskingEngine, "dataMaskingEngine must not be null");
 
         Map<String, Double> scoreMap = new HashMap<>();
         Trie.TrieBuilder builder = Trie.builder().ignoreCase().ignoreOverlaps();
@@ -75,42 +86,54 @@ public class AhoCorasickDictionaryEngine {
     }
 
     /**
-     * 掃描純文字內容並回傳所有命中的敏感詞典項目。
+     * 掃描純文字內容並回傳所有命中的敏感詞典純命中結果。
+     * <p>
+     * <strong>執行步驟</strong>：
+     * <ol>
+     *   <li><strong>前置短路防護</strong>：若引擎停用、詞典未編譯或文本為空，直接回傳空清單不耗用運算資源。</li>
+     *   <li><strong>單趟自動機比對</strong>：以預編譯 {@link Trie} 一次走完文本（{@code O(N + M + Z)}），
+     *       不分英文大小寫且自動去除重疊子詞（保留最長關鍵字）。</li>
+     *   <li><strong>區間轉換與查分</strong>：將套件回傳之閉區間 {@code [start, end]} 轉為系統統一的半開區間
+     *       {@code [start, end + 1)}，並依小寫正規化鍵值查找對應風險權重分數，組裝為純粹的 {@link DetectionMatch}。</li>
+     * </ol>
      *
      * @param content 待掃描純文字內容
-     * @return 敏感詞典命中明細清單（包含精準半開區間、信心分數與去敏證據片段）
+     * @return 敏感詞典純命中清單（包含精準半開區間與信心分數）
      */
-    public List<DetectionFindingGottenResult> scan(String content) {
+    public List<DetectionMatch> scan(String content) {
+        // 步驟 1：引擎停用、無有效詞庫或輸入為空時直接短路放行
         if (!enabled || trie == null || content == null || content.isEmpty()) {
             return List.of();
         }
+
+        // 步驟 2：透過 Aho-Corasick 自動機單趟掃描全文，一次找出所有不重疊之最長命中詞彙
         Collection<Emit> emits = trie.parseText(content);
         if (emits.isEmpty()) {
             return List.of();
         }
 
-        List<DetectionFindingGottenResult> findings = new ArrayList<>(emits.size());
+        // 步驟 3：逐筆將命中事件轉換為純 DetectionMatch（後續交由 adapter 層統一產出零明文證據）
+        List<DetectionMatch> matches = new ArrayList<>(emits.size());
         for (Emit emit : emits) {
             int start = emit.getStart();
-            // Aho-Corasick Emit.getEnd() 為包含結尾（inclusive），須 +1 轉為系統統一之半開區間 [start, end)
+            // Aho-Corasick Emit.getEnd() 為閉區間（inclusive），須 +1 轉為系統統一之半開區間 [start, end) 以對齊遮罩索引
             int end = emit.getEnd() + 1;
+            // 防禦性邊界檢查，避免異常索引造成後續擷取越界
             if (start < 0 || end > content.length() || end <= start) {
                 continue;
             }
-            String matchedText = content.substring(start, end);
-            double score = keywordScores.getOrDefault(emit.getKeyword().toLowerCase(Locale.ROOT), defaultScore);
-            String maskedSnippet = SensitivityType.CUSTOM_KEYWORD.name()
-                    + ":" + dataMaskingEngine.maskSegment(matchedText, MaskingMode.PARTIAL_MASK);
 
-            findings.add(new DetectionFindingGottenResult(
+            // 以小寫正規化後的關鍵字查找對應信心分數；若無獨立權重則退回 defaultScore
+            double score = keywordScores.getOrDefault(emit.getKeyword().toLowerCase(Locale.ROOT), defaultScore);
+
+            matches.add(new DetectionMatch(
                     SensitivityType.CUSTOM_KEYWORD,
                     new TextSpan(start, end),
                     new ConfidenceScore(score),
-                    DETECTOR_NAME,
-                    maskedSnippet
+                    DETECTOR_NAME
             ));
         }
-        return findings;
+        return matches;
     }
 
     /**

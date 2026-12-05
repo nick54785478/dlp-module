@@ -135,7 +135,7 @@ dlp-module/
 │   ├── application/                       # UseCase (port/in)、Outbound Port (port/out)、Service、Assembler、VO/DTO/Command/Query
 │   ├── infrastructure/
 │   │   ├── adapter/                       # Outbound Port 適配器匯聚點（Policy / Audit / Masker / Pattern / Dictionary / Extractor）
-│   │   ├── engine/                        # 本機核心技術引擎（detection/{pattern, dictionary}、extraction、masking）
+│   │   ├── engine/                        # 本機核心技術引擎（detection/{pattern, dictionary}、extraction、masking、shared）
 │   │   └── persistence/                   # 充血持久化 Entity 與 JPA Repository（policy / rule / audit / finding / converter）
 │   ├── presentation/                      # REST Controller、Request/Response Resource、Assembler 與全域例外處理
 │   └── config/                            # 預設策略、引擎屬性組裝、選配 No-op 註冊、OpenAPI 設定與示範資料初始化

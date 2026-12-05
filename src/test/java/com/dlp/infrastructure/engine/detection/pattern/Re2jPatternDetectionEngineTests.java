@@ -2,9 +2,8 @@ package com.dlp.infrastructure.engine.detection.pattern;
 
 import static org.assertj.core.api.Assertions.assertThat;
 
-import com.dlp.application.shared.dto.DetectionFindingGottenResult;
 import com.dlp.application.shared.vo.SensitivityType;
-import com.dlp.infrastructure.engine.masking.DataMaskingEngine;
+import com.dlp.infrastructure.engine.shared.DetectionMatch;
 import java.util.List;
 import java.util.Set;
 import org.junit.jupiter.api.Test;
@@ -12,41 +11,43 @@ import org.junit.jupiter.api.Test;
 /**
  * {@link Re2jPatternDetectionEngine} 與 {@link PatternChecksumValidators} 單元測試。
  * <p>
- * 驗證台灣在地化個資、2023 新制公司統編、信用卡 Luhn、高熵憑證與上下文視窗加權評分行為。
+ * 驗證台灣在地化個資、2023 新制公司統編、信用卡 Luhn、高熵憑證與上下文視窗加權評分行為（零遮罩引擎相依）。
  */
 class Re2jPatternDetectionEngineTests {
 
-    private final Re2jPatternDetectionEngine engine = new Re2jPatternDetectionEngine(new DataMaskingEngine());
+    private final Re2jPatternDetectionEngine engine = new Re2jPatternDetectionEngine();
 
     /**
      * Feature: 台灣身分證與居留證檢核碼驗證及上下文加權
      * Scenario: 合法檢核碼應命中且具上下文關鍵字時提升至最高分，非法檢核碼應被淘汰
      *   Given 一段含合法身分證（緊鄰中文）、非法檢核碼身分證與合法新式居留證之文本
      *   When 執行 L1 規則掃描
-     *   Then 僅合法證號被偵測出，具備「身分證」上下文者獲得加權滿分，且證據片段不含明文
+     *   Then 僅合法證號被偵測出、區間精準對齊且具備上下文者獲得加權滿分
      */
     @Test
     void shouldDetectValidTaiwanIdsAndRejectInvalidChecksum() {
         String text = "身分證A123456789確認，假號碼A123456788略過，居留證A800000014";
-        List<DetectionFindingGottenResult> findings = engine.scan(
+        List<DetectionMatch> matches = engine.scan(
                 text,
                 Set.of(SensitivityType.TW_NATIONAL_ID, SensitivityType.TW_RESIDENT_CERTIFICATE)
         );
 
-        assertThat(findings).hasSize(2);
-        DetectionFindingGottenResult nationalId = findings.stream()
+        assertThat(matches).hasSize(2);
+        DetectionMatch nationalId = matches.stream()
                 .filter(f -> f.sensitivityType() == SensitivityType.TW_NATIONAL_ID)
                 .findFirst()
                 .orElseThrow();
         assertThat(nationalId.score().value()).isEqualTo(1.0);
-        assertThat(nationalId.maskedSnippet()).doesNotContain("A123456789");
+        assertThat(text.substring(nationalId.span().startIndex(), nationalId.span().endIndex()))
+                .isEqualTo("A123456789");
 
-        DetectionFindingGottenResult residentCert = findings.stream()
+        DetectionMatch residentCert = matches.stream()
                 .filter(f -> f.sensitivityType() == SensitivityType.TW_RESIDENT_CERTIFICATE)
                 .findFirst()
                 .orElseThrow();
         assertThat(residentCert.score().value()).isEqualTo(1.0);
-        assertThat(residentCert.maskedSnippet()).doesNotContain("A800000014");
+        assertThat(text.substring(residentCert.span().startIndex(), residentCert.span().endIndex()))
+                .isEqualTo("A800000014");
     }
 
     /**
@@ -62,11 +63,11 @@ class Re2jPatternDetectionEngineTests {
         assertThat(PatternChecksumValidators.isValidTaiwanUnifiedBusinessNo("10458574")).isTrue();
         assertThat(PatternChecksumValidators.isValidTaiwanUnifiedBusinessNo("12345678")).isFalse();
 
-        List<DetectionFindingGottenResult> withoutContext = engine.scan(
+        List<DetectionMatch> withoutContext = engine.scan(
                 "訂單序號 24536806 已成立",
                 Set.of(SensitivityType.TW_UNIFIED_BUSINESS_NO)
         );
-        List<DetectionFindingGottenResult> withContext = engine.scan(
+        List<DetectionMatch> withContext = engine.scan(
                 "開立發票統編24536806請確認",
                 Set.of(SensitivityType.TW_UNIFIED_BUSINESS_NO)
         );
@@ -91,13 +92,13 @@ class Re2jPatternDetectionEngineTests {
                 + "dummy=sk-aaaaaaaaaaaaaaaaaaaaaaaaaa "
                 + "內網 10.20.30.40 公網 8.8.8.8";
 
-        List<DetectionFindingGottenResult> findings = engine.scan(
+        List<DetectionMatch> matches = engine.scan(
                 text,
                 Set.of(SensitivityType.CREDIT_CARD, SensitivityType.API_KEY, SensitivityType.INTERNAL_IP)
         );
 
-        assertThat(findings).hasSize(3);
-        assertThat(findings).extracting(DetectionFindingGottenResult::sensitivityType)
+        assertThat(matches).hasSize(3);
+        assertThat(matches).extracting(DetectionMatch::sensitivityType)
                 .containsExactlyInAnyOrder(
                         SensitivityType.CREDIT_CARD,
                         SensitivityType.API_KEY,

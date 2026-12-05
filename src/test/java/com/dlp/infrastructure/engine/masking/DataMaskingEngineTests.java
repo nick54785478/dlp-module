@@ -3,6 +3,7 @@ package com.dlp.infrastructure.engine.masking;
 import static org.assertj.core.api.Assertions.assertThat;
 
 import com.dlp.application.shared.vo.MaskingMode;
+import com.dlp.application.shared.vo.SensitivityType;
 import com.dlp.application.shared.vo.TextSpan;
 import java.util.List;
 import org.junit.jupiter.api.Test;
@@ -57,5 +58,24 @@ class DataMaskingEngineTests {
         String masked = engine.applyMask(text, overlapping, MaskingMode.FULL_REDACT);
 
         assertThat(masked).isEqualTo("prefix-[REDACTED]-suffix");
+    }
+
+    /**
+     * Feature: 統一證據片段去敏規則（零明文稽核）
+     * Scenario: 私鑰與連線字串一律全遮蔽，一般個資與敏感詞典採分級部分遮罩
+     *   Given 私鑰標頭、資料庫連線字串、台灣身分證字號與短敏感詞「極機密」
+     *   When 呼叫 buildMaskedSnippet 產生稽核證據片段
+     *   Then 私鑰與連線字串回傳 [REDACTED]，身分證與敏感詞回傳對應部分遮罩格式且不含明文
+     */
+    @Test
+    void shouldBuildZeroPlaintextEvidenceSnippetsBySensitivityType() {
+        assertThat(engine.buildMaskedSnippet(SensitivityType.PRIVATE_KEY, "-----BEGIN RSA PRIVATE KEY-----"))
+                .isEqualTo("PRIVATE_KEY:[REDACTED]");
+        assertThat(engine.buildMaskedSnippet(SensitivityType.CONNECTION_STRING, "jdbc:postgresql://10.0.0.5:5432/prod"))
+                .isEqualTo("CONNECTION_STRING:[REDACTED]");
+        assertThat(engine.buildMaskedSnippet(SensitivityType.TW_NATIONAL_ID, "A123456789"))
+                .isEqualTo("TW_NATIONAL_ID:A12****789");
+        assertThat(engine.buildMaskedSnippet(SensitivityType.CUSTOM_KEYWORD, "極機密"))
+                .isEqualTo("CUSTOM_KEYWORD:***");
     }
 }

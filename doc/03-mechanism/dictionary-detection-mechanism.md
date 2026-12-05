@@ -158,46 +158,18 @@ dlp:
 | :--- | :--- | :---: |
 | 外部化詞典屬性配置（`dlp.dictionary.*`） | [DlpDictionaryProperties.java](../../src/main/java/com/dlp/config/DlpDictionaryProperties.java) | `L15-L84` |
 | 啟動期組裝詞典規格並註冊引擎 Bean | [DlpEngineConfig.java](../../src/main/java/com/dlp/config/DlpEngineConfig.java) | `L33-L55` |
-| 單筆關鍵字與分數不可變規格 | [DictionaryKeywordSpec.java](../../src/main/java/com/dlp/infrastructure/engine/detection/dictionary/DictionaryKeywordSpec.java) | `L12-L34` |
-| Aho-Corasick 自動機預編譯與單趟掃描引擎 | [AhoCorasickDictionaryEngine.java](../../src/main/java/com/dlp/infrastructure/engine/detection/dictionary/AhoCorasickDictionaryEngine.java) | `L47-L114` |
-| 實作 `DictionaryDetectorPort` 出站適配器 | [DictionaryDetectorAdapter.java](../../src/main/java/com/dlp/infrastructure/adapter/DictionaryDetectorAdapter.java) | `L18-L41` |
+| 單筆關鍵字與分數不可變規格 | [DictionaryKeywordSpec.java](../../src/main/java/com/dlp/infrastructure/engine/shared/DictionaryKeywordSpec.java) | `L12-L34` |
+| 純偵測命中結果模型（解耦遮罩引擎） | [DetectionMatch.java](../../src/main/java/com/dlp/infrastructure/engine/shared/DetectionMatch.java) | `L20-L43` |
+| Aho-Corasick 自動機預編譯與純掃描引擎 | [AhoCorasickDictionaryEngine.java](../../src/main/java/com/dlp/infrastructure/engine/detection/dictionary/AhoCorasickDictionaryEngine.java) | `L58-L133` |
+| 適配層協調遮罩引擎組裝零明文證據 | [DictionaryDetectorAdapter.java](../../src/main/java/com/dlp/infrastructure/adapter/DictionaryDetectorAdapter.java) ｜ [DetectionFindingAssembler.java](../../src/main/java/com/dlp/infrastructure/adapter/DetectionFindingAssembler.java) | `L19-L51` |
 | 掃描管線中依 `CUSTOM_KEYWORD` 開關觸發詞典偵測 | [InspectTextCommandService.java](../../src/main/java/com/dlp/application/service/InspectTextCommandService.java) | `L306-L320` |
-| 自動機單元測試（中英文、最長重疊匹配、停用短路） | [AhoCorasickDictionaryEngineTests.java](../../src/test/java/com/dlp/infrastructure/engine/detection/dictionary/AhoCorasickDictionaryEngineTests.java) | `L1-L108` |
+| 自動機單元測試（中英文、最長重疊匹配、停用短路） | [AhoCorasickDictionaryEngineTests.java](../../src/test/java/com/dlp/infrastructure/engine/detection/dictionary/AhoCorasickDictionaryEngineTests.java) | `L1-L100` |
 
-### 6.2 核心引擎實作片段（`AhoCorasickDictionaryEngine.java:L47-L114`）
+### 6.2 核心引擎與適配層解耦實作片段
 
 ```java
-public AhoCorasickDictionaryEngine(
-        boolean enabled,
-        double defaultScore,
-        List<DictionaryKeywordSpec> keywordSpecs,
-        DataMaskingEngine dataMaskingEngine
-) {
-    if (Double.isNaN(defaultScore) || defaultScore < 0.0 || defaultScore > 1.0) {
-        throw new IllegalArgumentException("defaultScore must be between 0.0 and 1.0");
-    }
-    this.enabled = enabled;
-    this.defaultScore = defaultScore;
-    this.dataMaskingEngine = Objects.requireNonNull(dataMaskingEngine, "dataMaskingEngine must not be null");
-
-    Map<String, Double> scoreMap = new HashMap<>();
-    Trie.TrieBuilder builder = Trie.builder().ignoreCase().ignoreOverlaps();
-    if (keywordSpecs != null) {
-        for (DictionaryKeywordSpec spec : keywordSpecs) {
-            if (spec == null) {
-                continue;
-            }
-            String normalized = spec.keyword().toLowerCase(Locale.ROOT);
-            // 若同一關鍵字重複設定，保留較高風險分數以避免低估風險
-            scoreMap.merge(normalized, spec.confidenceScore(), Math::max);
-            builder.addKeyword(spec.keyword());
-        }
-    }
-    this.keywordScores = Map.copyOf(scoreMap);
-    this.trie = scoreMap.isEmpty() ? null : builder.build();
-}
-
-public List<DetectionFindingGottenResult> scan(String content) {
+// AhoCorasickDictionaryEngine.java — 專司詞典偵測，不依賴 DataMaskingEngine，輸出純 DetectionMatch
+public List<DetectionMatch> scan(String content) {
     if (!enabled || trie == null || content == null || content.isEmpty()) {
         return List.of();
     }
@@ -206,27 +178,29 @@ public List<DetectionFindingGottenResult> scan(String content) {
         return List.of();
     }
 
-    List<DetectionFindingGottenResult> findings = new ArrayList<>(emits.size());
+    List<DetectionMatch> matches = new ArrayList<>(emits.size());
     for (Emit emit : emits) {
         int start = emit.getStart();
-        // Aho-Corasick Emit.getEnd() 為包含結尾（inclusive），須 +1 轉為系統統一之半開區間 [start, end)
+        // Aho-Corasick Emit.getEnd() 為閉區間（inclusive），須 +1 轉為系統統一之半開區間 [start, end)
         int end = emit.getEnd() + 1;
         if (start < 0 || end > content.length() || end <= start) {
             continue;
         }
-        String matchedText = content.substring(start, end);
         double score = keywordScores.getOrDefault(emit.getKeyword().toLowerCase(Locale.ROOT), defaultScore);
-        String maskedSnippet = SensitivityType.CUSTOM_KEYWORD.name()
-                + ":" + dataMaskingEngine.maskSegment(matchedText, MaskingMode.PARTIAL_MASK);
-
-        findings.add(new DetectionFindingGottenResult(
+        matches.add(new DetectionMatch(
                 SensitivityType.CUSTOM_KEYWORD,
                 new TextSpan(start, end),
                 new ConfidenceScore(score),
-                DETECTOR_NAME,
-                maskedSnippet
+                DETECTOR_NAME
         ));
     }
-    return findings;
+    return matches;
+}
+
+// DictionaryDetectorAdapter.java — 適配層統一協調 DataMaskingEngine 組裝零明文證據
+@Override
+public List<DetectionFindingGottenResult> detect(String content) {
+    List<DetectionMatch> matches = dictionaryEngine.scan(content);
+    return DetectionFindingAssembler.toFindings(content, matches, dataMaskingEngine);
 }
 ```

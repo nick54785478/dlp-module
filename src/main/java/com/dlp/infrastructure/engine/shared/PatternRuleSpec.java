@@ -1,6 +1,7 @@
-package com.dlp.infrastructure.engine.detection.pattern;
+package com.dlp.infrastructure.engine.shared;
 
 import com.dlp.application.shared.vo.SensitivityType;
+import com.dlp.infrastructure.engine.detection.pattern.Re2jPatternDetectionEngine;
 import com.google.re2j.Pattern;
 import java.util.List;
 import java.util.function.Predicate;
