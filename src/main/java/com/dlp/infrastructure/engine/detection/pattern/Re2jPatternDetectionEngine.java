@@ -3,6 +3,8 @@ package com.dlp.infrastructure.engine.detection.pattern;
 import com.dlp.application.shared.vo.ConfidenceScore;
 import com.dlp.application.shared.vo.SensitivityType;
 import com.dlp.application.shared.vo.TextSpan;
+import com.dlp.infrastructure.engine.detection.pattern.catalog.BuiltInPatternRuleCatalog;
+import com.dlp.infrastructure.engine.detection.pattern.validator.PatternValidatorRegistry;
 import com.dlp.infrastructure.engine.shared.DetectionMatch;
 import com.dlp.infrastructure.engine.shared.PatternRuleSpec;
 import com.google.re2j.Matcher;
@@ -154,7 +156,12 @@ public class Re2jPatternDetectionEngine {
     }
 
     /**
-     * 針對單條正則規則執行三段式偵測（格式初篩 → 演算法校驗 → 上下文加權）。
+     * 針對單條正則規則執行三段式偵測（第一段格式初篩 → 第二段演算法校驗 → 第三段上下文加權）。
+     *
+     * @param content      原始待掃描純文字內容
+     * @param lowerContent 預先轉小寫之待掃描內容（供上下文視窗關鍵字比對複用）
+     * @param spec         預編譯完成之單條規則規格
+     * @param out          累積純命中結果之輸出清單
      */
     private void scanSingleRule(
             String content,
@@ -237,7 +244,10 @@ public class Re2jPatternDetectionEngine {
     }
 
     /**
-     * 將規則清單依 {@link SensitivityType} 分組為完全不可變的快照 Map。
+     * 將規則清單依 {@link SensitivityType} 分組為完全不可變的快照 Map（供 {@link AtomicReference} 無鎖讀取）。
+     *
+     * @param specs 已預編譯之啟用規則規格清單
+     * @return 不可變之「機敏大類 → 規則清單」映射表
      */
     private static Map<SensitivityType, List<PatternRuleSpec>> groupImmutableSnapshot(List<PatternRuleSpec> specs) {
         Map<SensitivityType, List<PatternRuleSpec>> mutable = new EnumMap<>(SensitivityType.class);

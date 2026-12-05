@@ -1,7 +1,5 @@
-package com.dlp.infrastructure.engine.detection.pattern;
+package com.dlp.infrastructure.engine.detection.pattern.validator;
 
-import com.dlp.infrastructure.engine.detection.pattern.validator.BuiltInPatternValidatorStrategies;
-import com.dlp.infrastructure.engine.detection.pattern.validator.PatternValidatorStrategy;
 import java.util.Collection;
 import java.util.Comparator;
 import java.util.LinkedHashMap;
@@ -25,6 +23,9 @@ import java.util.function.Predicate;
  */
 public class PatternValidatorRegistry {
 
+    /**
+     * 以大寫正規化代碼為鍵之不可變驗證器策略查找表
+     */
     private final Map<String, PatternValidatorStrategy> strategies;
 
     /**
@@ -90,6 +91,12 @@ public class PatternValidatorRegistry {
                 .toList();
     }
 
+    /**
+     * 依正規化代碼取得對應之驗證器策略；查無時拋出含可用代碼清單之 {@link IllegalArgumentException}。
+     *
+     * @param validatorCode 原始驗證器代碼
+     * @return 對應之 {@link PatternValidatorStrategy}
+     */
     private PatternValidatorStrategy requireStrategy(String validatorCode) {
         String normalized = normalizeCode(validatorCode);
         PatternValidatorStrategy strategy = strategies.get(normalized);
@@ -100,6 +107,12 @@ public class PatternValidatorRegistry {
         return strategy;
     }
 
+    /**
+     * 驗證器代碼正規化（去首尾空白並轉大寫），拒絕空白代碼。
+     *
+     * @param code 原始代碼字串
+     * @return 正規化後之大寫代碼
+     */
     private static String normalizeCode(String code) {
         if (code == null || code.isBlank()) {
             throw new IllegalArgumentException("validatorType must not be null or blank");

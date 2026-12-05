@@ -1,6 +1,8 @@
-package com.dlp.infrastructure.engine.detection.pattern.validator;
+package com.dlp.infrastructure.engine.detection.pattern.validator.strategy;
 
-import com.dlp.infrastructure.engine.detection.pattern.PatternChecksumValidators;
+import com.dlp.infrastructure.engine.detection.pattern.validator.PatternValidatorStrategy;
+import com.dlp.infrastructure.engine.detection.pattern.validator.support.PatternChecksumValidators;
+import com.dlp.infrastructure.engine.detection.pattern.validator.support.ValidatorConfigHelper;
 import java.util.Map;
 import java.util.function.Predicate;
 
@@ -8,11 +10,14 @@ import java.util.function.Predicate;
  * 參數化資訊熵（Shannon Entropy）隨機度校驗策略（{@code SHANNON_ENTROPY}）。
  * <p>
  * 適用於所有雲端平台 API Key、OAuth Token、JWT 與高熵密鑰偵測，透過 {@code validatorConfig.minEntropy}
- * 動態設定最低隨機度門檻（bits/char），自動淘汰重複字元假範例。
+ * 動態設定最低隨機度門檻（bits/char），自動淘汰如 {@code sk-aaaaaaaaaaaa...} 之重複字元假範例。
  */
 public final class ShannonEntropyValidatorStrategy implements PatternValidatorStrategy {
 
+    /** 驗證器開放代碼 */
     public static final String CODE = "SHANNON_ENTROPY";
+
+    /** 設定參數鍵：必填最低資訊熵門檻（bits/char，須大於 0.0） */
     public static final String KEY_MIN_ENTROPY = "minEntropy";
 
     @Override
@@ -41,6 +46,9 @@ public final class ShannonEntropyValidatorStrategy implements PatternValidatorSt
         return value -> PatternChecksumValidators.shannonEntropy(value) >= threshold;
     }
 
+    /**
+     * 解析並檢核必填參數 {@code validatorConfig.minEntropy} 是否為嚴格大於 0 之合法數值。
+     */
     private static double extractMinEntropy(Map<String, Object> config) {
         if (config == null || !config.containsKey(KEY_MIN_ENTROPY) || config.get(KEY_MIN_ENTROPY) == null) {
             throw new IllegalArgumentException(

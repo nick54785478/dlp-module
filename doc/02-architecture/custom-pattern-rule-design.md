@@ -134,7 +134,7 @@ flowchart LR
   * Services：`PatternRuleCommandService`、`PatternRuleQueryService`
 * **Infrastructure Layer**：
   * Persistence：`infrastructure/persistence/patternrule/{entity/PatternRuleEntity, repository/PatternRuleJpaRepository}` + `converter/StringObjectMapJsonConverter`
-  * Engine：`infrastructure/engine/detection/pattern/validator/*`（`PatternValidatorStrategy` + 6 組參數化通用引擎 + 4 組內建策略）、`PatternValidatorRegistry`、`BuiltInPatternRuleCatalog`、`Re2jPatternDetectionEngine`
+  * Engine：`infrastructure/engine/detection/pattern/`（`Re2jPatternDetectionEngine`）、`pattern/catalog/`（`BuiltInPatternRuleCatalog`）、`pattern/validator/`（`PatternValidatorStrategy`、`PatternValidatorRegistry`、`BuiltInPatternValidatorStrategies`）、`pattern/validator/strategy/`（6 組參數化通用引擎）與 `pattern/validator/support/`（`PatternChecksumValidators`、`ValidatorConfigHelper`）
   * Adapters：`PatternRuleRepositoryAdapter`、`PatternRuleReloaderAdapter`
 * **Presentation Layer**：
   * `DlpPatternRuleController`（`POST / PUT / GET /api/v1/dlp/pattern-rules` 與 `GET /api/v1/dlp/pattern-rules/validators`）、純資料載體 Resource 與 `PatternRuleResourceAssembler`。

@@ -2,8 +2,8 @@ package com.dlp.config.init;
 
 import com.dlp.application.port.out.PatternRuleReloaderPort;
 import com.dlp.application.port.out.PatternRuleRepositoryPort;
-import com.dlp.infrastructure.engine.detection.pattern.BuiltInPatternRuleCatalog;
-import com.dlp.infrastructure.engine.detection.pattern.BuiltInPatternRuleCatalog.BuiltInRuleDefinition;
+import com.dlp.infrastructure.engine.detection.pattern.catalog.BuiltInPatternRuleCatalog;
+import com.dlp.infrastructure.engine.detection.pattern.catalog.BuiltInPatternRuleCatalog.BuiltInRuleDefinition;
 import com.dlp.infrastructure.persistence.patternrule.entity.PatternRuleEntity;
 import com.dlp.infrastructure.persistence.patternrule.repository.PatternRuleJpaRepository;
 import java.time.Instant;

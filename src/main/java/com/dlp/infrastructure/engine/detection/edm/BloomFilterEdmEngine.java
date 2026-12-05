@@ -125,35 +125,18 @@ public class BloomFilterEdmEngine {
 
     /**
      * 建構不可變指紋快照：將預先雜湊指紋與選配測試條目統一寫入 BloomFilter 與選配 Exact Set。
+     *
+     * @param prehashedFingerprints 外部預先加鹽雜湊完成之 64 碼 SHA-256 指紋清單（可為 {@code null}）
+     * @param rawSeedValues         開發／驗收用測試條目清單（可為 {@code null}；即刻轉雜湊後不留明文）
+     * @return 不可變 EDM 指紋查詢快照
      */
     private EdmSnapshot buildSnapshot(
             Collection<String> prehashedFingerprints,
             Collection<String> rawSeedValues
     ) {
         Set<String> allFingerprints = new HashSet<>();
-        // 檢核與載入來源 1：外部預先計算之 Salted SHA-256 指紋（跳過空白條目，非空白者強制通過 64 碼十六進位格式檢核）
-        if (prehashedFingerprints != null) {
-            for (String prehashed : prehashedFingerprints) {
-                if (prehashed != null && !prehashed.isBlank()) {
-                    allFingerprints.add(EdmTokenNormalizer.normalizePrehashedFingerprint(prehashed));
-                }
-            }
-        }
-        // 檢核與載入來源 2：開發／驗收用測試條目（立即執行統一正規化 + 加鹽雜湊後丟棄明文；正規化後為空者自動忽略）
-        if (rawSeedValues != null) {
-            for (String raw : rawSeedValues) {
-                if (raw != null && !raw.isBlank()) {
-                    String fingerprint = EdmTokenNormalizer.fingerprintRaw(
-                            raw,
-                            config.salt(),
-                            config.stripSeparators()
-                    );
-                    if (!fingerprint.isEmpty()) {
-                        allFingerprints.add(fingerprint);
-                    }
-                }
-            }
-        }
+        collectPrehashedFingerprints(prehashedFingerprints, allFingerprints);
+        collectSeedFingerprints(rawSeedValues, allFingerprints);
 
         // 容量保護檢核：取預期筆數與實際不重複指紋數之較大值（至少為 1），避免實際名單超出預期造成 BloomFilter 誤判率惡化
         long capacity = Math.max(config.expectedInsertions(), Math.max(1L, allFingerprints.size()));
@@ -162,9 +145,7 @@ public class BloomFilterEdmEngine {
                 capacity,
                 config.fpp()
         );
-        for (String fingerprint : allFingerprints) {
-            bloomFilter.put(fingerprint);
-        }
+        allFingerprints.forEach(bloomFilter::put);
 
         // 精準確認檢核開關：啟用時以不可變 Set.copyOf 保存完整指紋，將最終假陽性率壓至 0%
         Set<String> exactHashes = config.exactConfirmationEnabled() ? Set.copyOf(allFingerprints) : null;
@@ -172,13 +153,62 @@ public class BloomFilterEdmEngine {
     }
 
     /**
-     * 對命中候選進行去重與最長優先過濾，避免同一字元區間重複回報多筆命中。
+     * 檢核並收集外部預先計算之 Salted SHA-256 指紋（略過空白條目，非空白者強制通過 64 碼十六進位格式檢核）。
+     *
+     * @param prehashedFingerprints 外部預先雜湊指紋來源集合
+     * @param target                累積不重複指紋之目標集合
+     */
+    private void collectPrehashedFingerprints(Collection<String> prehashedFingerprints, Set<String> target) {
+        if (prehashedFingerprints == null || prehashedFingerprints.isEmpty()) {
+            return;
+        }
+        for (String prehashed : prehashedFingerprints) {
+            if (prehashed != null && !prehashed.isBlank()) {
+                target.add(EdmTokenNormalizer.normalizePrehashedFingerprint(prehashed));
+            }
+        }
+    }
+
+    /**
+     * 檢核並雜湊收集開發／驗收用測試條目（即刻執行統一正規化與 Salted SHA-256 轉換，記憶體不留明文）。
+     *
+     * @param rawSeedValues 原始測試條目來源集合
+     * @param target        累積不重複指紋之目標集合
+     */
+    private void collectSeedFingerprints(Collection<String> rawSeedValues, Set<String> target) {
+        if (rawSeedValues == null || rawSeedValues.isEmpty()) {
+            return;
+        }
+        for (String raw : rawSeedValues) {
+            if (raw == null || raw.isBlank()) {
+                continue;
+            }
+            String fingerprint = EdmTokenNormalizer.fingerprintRaw(
+                    raw,
+                    config.salt(),
+                    config.stripSeparators()
+            );
+            if (!fingerprint.isEmpty()) {
+                target.add(fingerprint);
+            }
+        }
+    }
+
+    /**
+     * 對命中候選進行去重與最長優先過濾，避免同一字元區間（如空白分隔卡號或 CJK N-gram 重疊子詞）重複回報多筆命中。
+     * <p>
+     * 排序規則：依 {@code startIndex} 升冪排列，若起點相同則依 {@code endIndex} 降冪排列（最長命中優先保留）。
+     *
+     * @param matchedCandidates 通過雙階段指紋查詢之所有原始命中候選清單
+     * @return 互不重疊且以最長區間優先之純 {@link DetectionMatch} 清單
      */
     private List<DetectionMatch> selectNonOverlappingMatches(List<TokenCandidate> matchedCandidates) {
+        // 步驟 1：排序為「起點升冪、同起點時終點降冪（較長區間排前）」
         List<TokenCandidate> sorted = new ArrayList<>(matchedCandidates);
         sorted.sort(Comparator.comparingInt((TokenCandidate c) -> c.span().startIndex())
                 .thenComparing(Comparator.comparingInt((TokenCandidate c) -> c.span().endIndex()).reversed()));
 
+        // 步驟 2：貪婪挑選互不重疊之區間，並統一賦予 config.matchScore() 信心分數
         List<DetectionMatch> results = new ArrayList<>();
         int lastEnd = -1;
         ConfidenceScore score = new ConfidenceScore(config.matchScore());
@@ -200,10 +230,10 @@ public class BloomFilterEdmEngine {
     }
 
     /**
-     * 單一版本的不可變 EDM 指紋查詢快照。
+     * 單一版本的不可變 EDM 指紋查詢快照（供 {@link AtomicReference} 無鎖讀取與原子切換）。
      *
-     * @param bloomFilter Guava BloomFilter（第一道極速過濾）
-     * @param exactHashes 選配之不可變雜湊確認集合（啟用精準確認模式時非 {@code null}）
+     * @param bloomFilter Guava BloomFilter（第一道極速過濾，絕無假陰性）
+     * @param exactHashes 選配之不可變雜湊確認集合（啟用精準確認模式時非 {@code null}，可達 0% 假陽性）
      * @param recordCount 本快照包含之不重複指紋總筆數
      */
     private record EdmSnapshot(
@@ -211,10 +241,18 @@ public class BloomFilterEdmEngine {
             Set<String> exactHashes,
             int recordCount
     ) {
+        /**
+         * 執行雙階段指紋查詢：先經 BloomFilter 百奈秒級初篩，再視開關進入精準雜湊集合二次確認。
+         *
+         * @param fingerprint 64 碼小寫 Salted SHA-256 指紋
+         * @return {@code true} 表示該指紋命中企業精準名單
+         */
         private boolean containsFingerprint(String fingerprint) {
+            // 第一道：BloomFilter 回傳 false 代表 100% 不在名單中，直接淘汰
             if (!bloomFilter.mightContain(fingerprint)) {
                 return false;
             }
+            // 第二道：若啟用 exactHashes 則做精準集合比對（0% 假陽性）；未啟用時採純 BloomFilter 結果
             return exactHashes == null || exactHashes.contains(fingerprint);
         }
     }

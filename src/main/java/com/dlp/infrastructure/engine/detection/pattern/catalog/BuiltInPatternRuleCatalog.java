@@ -1,10 +1,11 @@
-package com.dlp.infrastructure.engine.detection.pattern;
+package com.dlp.infrastructure.engine.detection.pattern.catalog;
 
 import com.dlp.application.shared.vo.SensitivityType;
+import com.dlp.infrastructure.engine.detection.pattern.Re2jPatternDetectionEngine;
 import com.dlp.infrastructure.engine.detection.pattern.validator.BuiltInPatternValidatorStrategies;
-import com.dlp.infrastructure.engine.detection.pattern.validator.LuhnValidatorStrategy;
-import com.dlp.infrastructure.engine.detection.pattern.validator.NoneValidatorStrategy;
-import com.dlp.infrastructure.engine.detection.pattern.validator.ShannonEntropyValidatorStrategy;
+import com.dlp.infrastructure.engine.detection.pattern.validator.strategy.LuhnValidatorStrategy;
+import com.dlp.infrastructure.engine.detection.pattern.validator.strategy.NoneValidatorStrategy;
+import com.dlp.infrastructure.engine.detection.pattern.validator.strategy.ShannonEntropyValidatorStrategy;
 import java.util.List;
 import java.util.Map;
 
@@ -50,6 +51,10 @@ public final class BuiltInPatternRuleCatalog {
     ) {
     }
 
+    /**
+     * 系統出廠預設之 12 條 L1 規則（5 條台灣在地規則 + 7 條全球通用規則）；
+     * 啟動時由 {@code DlpDefaultPatternRuleInitializer} 冪等寫入 {@code dlp_pattern_rule}。
+     */
     private static final List<BuiltInRuleDefinition> DEFAULT_RULES = List.of(
             // 1. 台灣國民身分證字號：英文字母 + 性別碼(1/2) + 8碼數字；無上下文 0.80 (MASK)、有上下文 1.00 (BLOCK)
             new BuiltInRuleDefinition(

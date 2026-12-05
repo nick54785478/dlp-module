@@ -6,8 +6,8 @@ import com.dlp.config.properties.DlpExtractionProperties;
 
 import com.dlp.infrastructure.engine.detection.dictionary.AhoCorasickDictionaryEngine;
 import com.dlp.infrastructure.engine.detection.edm.BloomFilterEdmEngine;
-import com.dlp.infrastructure.engine.detection.pattern.PatternValidatorRegistry;
 import com.dlp.infrastructure.engine.detection.pattern.validator.BuiltInPatternValidatorStrategies;
+import com.dlp.infrastructure.engine.detection.pattern.validator.PatternValidatorRegistry;
 import com.dlp.infrastructure.engine.detection.pattern.validator.PatternValidatorStrategy;
 import com.dlp.infrastructure.engine.extraction.TikaContentExtractionEngine;
 import com.dlp.infrastructure.engine.shared.DictionaryKeywordSpec;

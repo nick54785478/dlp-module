@@ -1,4 +1,4 @@
-package com.dlp.infrastructure.engine.detection.pattern;
+package com.dlp.infrastructure.engine.detection.pattern.validator.support;
 
 import java.util.HashMap;
 import java.util.Locale;

@@ -127,11 +127,11 @@ $$H = -\sum_{i} p_i \log_2(p_i)$$
 | :--- | :--- | :---: |
 | 資訊熵門檻常數（API Key `3.2` / JWT `3.5`） | [Re2jPatternDetectionEngine.java](../../../src/main/java/com/dlp/infrastructure/engine/detection/pattern/Re2jPatternDetectionEngine.java) | `L47-L52` |
 | 第二段「一票否決」校驗呼叫點 | [Re2jPatternDetectionEngine.java](../../../src/main/java/com/dlp/infrastructure/engine/detection/pattern/Re2jPatternDetectionEngine.java) | `L107-L114` |
-| 縣市對照表、身分證／居留證檢核 | [PatternChecksumValidators.java](../../../src/main/java/com/dlp/infrastructure/engine/detection/pattern/PatternChecksumValidators.java) | `L19-L85`, `L240-L276` |
-| 台灣 2023 新制公司統一編號檢核 | [PatternChecksumValidators.java](../../../src/main/java/com/dlp/infrastructure/engine/detection/pattern/PatternChecksumValidators.java) | `L96-L124` |
-| 信用卡 Luhn 演算法檢核 | [PatternChecksumValidators.java](../../../src/main/java/com/dlp/infrastructure/engine/detection/pattern/PatternChecksumValidators.java) | `L132-L165` |
-| 內部私有 IPv4（RFC 1918 + 127/8）驗證 | [PatternChecksumValidators.java](../../../src/main/java/com/dlp/infrastructure/engine/detection/pattern/PatternChecksumValidators.java) | `L173-L204` |
-| Shannon Entropy 資訊熵計算 | [PatternChecksumValidators.java](../../../src/main/java/com/dlp/infrastructure/engine/detection/pattern/PatternChecksumValidators.java) | `L215-L230` |
+| 縣市對照表、身分證／居留證檢核 | [PatternChecksumValidators.java](../../../src/main/java/com/dlp/infrastructure/engine/detection/pattern/validator/support/PatternChecksumValidators.java) | `L19-L85`, `L240-L276` |
+| 台灣 2023 新制公司統一編號檢核 | [PatternChecksumValidators.java](../../../src/main/java/com/dlp/infrastructure/engine/detection/pattern/validator/support/PatternChecksumValidators.java) | `L96-L124` |
+| 信用卡 Luhn 演算法檢核 | [PatternChecksumValidators.java](../../../src/main/java/com/dlp/infrastructure/engine/detection/pattern/validator/support/PatternChecksumValidators.java) | `L132-L165` |
+| 內部私有 IPv4（RFC 1918 + 127/8）驗證 | [PatternChecksumValidators.java](../../../src/main/java/com/dlp/infrastructure/engine/detection/pattern/validator/support/PatternChecksumValidators.java) | `L173-L204` |
+| Shannon Entropy 資訊熵計算 | [PatternChecksumValidators.java](../../../src/main/java/com/dlp/infrastructure/engine/detection/pattern/validator/support/PatternChecksumValidators.java) | `L215-L230` |
 
 ### 4.2 偵測引擎「一票否決」呼叫點與門檻常數（`Re2jPatternDetectionEngine.java`）
 

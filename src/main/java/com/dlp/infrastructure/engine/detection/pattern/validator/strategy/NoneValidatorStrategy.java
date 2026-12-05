@@ -1,4 +1,6 @@
-package com.dlp.infrastructure.engine.detection.pattern.validator;
+package com.dlp.infrastructure.engine.detection.pattern.validator.strategy;
+
+import com.dlp.infrastructure.engine.detection.pattern.validator.PatternValidatorStrategy;
 
 import java.util.Map;
 import java.util.function.Predicate;
@@ -11,6 +13,7 @@ import java.util.function.Predicate;
  */
 public final class NoneValidatorStrategy implements PatternValidatorStrategy {
 
+    /** 驗證器開放代碼 */
     public static final String CODE = "NONE";
 
     @Override
