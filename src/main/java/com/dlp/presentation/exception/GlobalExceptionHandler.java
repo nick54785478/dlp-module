@@ -1,7 +1,9 @@
 package com.dlp.presentation.exception;
 
 import com.dlp.application.shared.exception.DocumentExtractionException;
+import com.dlp.application.shared.exception.DuplicatePatternRuleCodeException;
 import com.dlp.application.shared.exception.DuplicatePolicyNameException;
+import com.dlp.application.shared.exception.PatternRuleNotFoundException;
 import com.dlp.application.shared.exception.PolicyNotFoundException;
 import com.dlp.presentation.resource.out.ErrorOccurredResource;
 import java.time.Instant;
@@ -45,6 +47,30 @@ public class GlobalExceptionHandler {
     @ResponseStatus(HttpStatus.CONFLICT)
     public ErrorOccurredResource onDuplicatePolicy(DuplicatePolicyNameException ex) {
         return new ErrorOccurredResource("DLP_POLICY_CONFLICT", ex.getMessage(), Instant.now());
+    }
+
+    /**
+     * 處理查無 L1 正則偵測規則例外，回傳 HTTP 404。
+     *
+     * @param ex 查無正則規則例外
+     * @return 錯誤回應載體
+     */
+    @ExceptionHandler(PatternRuleNotFoundException.class)
+    @ResponseStatus(HttpStatus.NOT_FOUND)
+    public ErrorOccurredResource onPatternRuleMissing(PatternRuleNotFoundException ex) {
+        return new ErrorOccurredResource("DLP_PATTERN_RULE_NOT_FOUND", ex.getMessage(), Instant.now());
+    }
+
+    /**
+     * 處理正則偵測規則業務代碼重複例外，回傳 HTTP 409。
+     *
+     * @param ex 規則代碼重複例外
+     * @return 錯誤回應載體
+     */
+    @ExceptionHandler(DuplicatePatternRuleCodeException.class)
+    @ResponseStatus(HttpStatus.CONFLICT)
+    public ErrorOccurredResource onDuplicatePatternRuleCode(DuplicatePatternRuleCodeException ex) {
+        return new ErrorOccurredResource("DLP_PATTERN_RULE_CONFLICT", ex.getMessage(), Instant.now());
     }
 
     /**

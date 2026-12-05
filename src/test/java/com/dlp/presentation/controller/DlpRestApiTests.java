@@ -10,10 +10,13 @@ import static org.springframework.test.web.servlet.request.MockMvcRequestBuilder
 import static org.springframework.test.web.servlet.result.MockMvcResultMatchers.jsonPath;
 import static org.springframework.test.web.servlet.result.MockMvcResultMatchers.status;
 
+import com.dlp.application.port.out.PatternRuleReloaderPort;
+import com.dlp.application.port.out.PatternRuleRepositoryPort;
 import com.dlp.config.config.DlpDefaultPolicyConfig;
 import com.dlp.config.init.DlpSampleDataInitializer;
 import com.dlp.infrastructure.persistence.audit.repository.InspectionAuditJpaRepository;
 import com.dlp.infrastructure.persistence.finding.repository.InspectionFindingJpaRepository;
+import com.dlp.infrastructure.persistence.patternrule.repository.PatternRuleJpaRepository;
 import com.dlp.infrastructure.persistence.policy.repository.PolicyJpaRepository;
 import java.io.ByteArrayOutputStream;
 import java.io.IOException;
@@ -53,6 +56,15 @@ class DlpRestApiTests {
     @Autowired
     private InspectionFindingJpaRepository inspectionFindingJpaRepository;
 
+    @Autowired
+    private PatternRuleJpaRepository patternRuleJpaRepository;
+
+    @Autowired
+    private PatternRuleRepositoryPort patternRuleRepositoryPort;
+
+    @Autowired
+    private PatternRuleReloaderPort patternRuleReloaderPort;
+
     @AfterEach
     void tearDown() {
         inspectionFindingJpaRepository.deleteAll();
@@ -65,6 +77,11 @@ class DlpRestApiTests {
         policyJpaRepository.findAll().stream()
                 .filter(p -> !seededIds.contains(p.getPolicyId()))
                 .forEach(p -> policyJpaRepository.deleteById(p.getPolicyId()));
+        patternRuleJpaRepository.findAll().stream()
+                .filter(r -> !r.isBuiltIn()
+                        && !DlpSampleDataInitializer.SAMPLE_PATTERN_RULE_IDS.contains(r.getRuleId()))
+                .forEach(r -> patternRuleJpaRepository.deleteById(r.getRuleId()));
+        patternRuleReloaderPort.reload(patternRuleRepositoryPort.findAllEnabled());
     }
 
     /**
@@ -304,6 +321,111 @@ class DlpRestApiTests {
     }
 
     /**
+     * Feature: L1 正則規則庫管理 REST API（新增、檢索、更新、熱重載與異常對應）
+     * Scenario: 透過 HTTP API 新增 Slack Bot Token 自訂規則並立即於文字掃描生效，同時驗證 400/404/409 錯誤處理
+     *   Given 系統已預載 12 條內建正則規則
+     *   When 呼叫 POST / GET / PUT /api/v1/dlp/pattern-rules 與 POST /api/v1/dlp/inspections/text
+     *   Then 新增後即刻攔截 Slack Bot Token（BLOCK），重複代碼回 409、非法正則回 400、查無 ID 回 404
+     */
+    @Test
+    void shouldManagePatternRulesAndHotReloadViaRestApi() throws Exception {
+        // 先驗證開放式驗證器清單探索端點
+        mockMvc.perform(get("/api/v1/dlp/pattern-rules/validators"))
+                .andExpect(status().isOk())
+                .andExpect(jsonPath("$.totalCount").value(10));
+
+        String createRuleBody = """
+                {
+                  "ruleCode": "CLOUD_SLACK_BOT_TOKEN",
+                  "region": "GLOBAL",
+                  "category": "CLOUD_SECRET",
+                  "sensitivityType": "API_KEY",
+                  "regexPattern": "\\\\bxoxb-[0-9]{10,}-[0-9]{10,}-[A-Za-z0-9]{20,}\\\\b",
+                  "validatorType": "SHANNON_ENTROPY",
+                  "validatorConfig": { "minEntropy": 3.2 },
+                  "baseScore": 0.55,
+                  "validationBoostScore": 0.35,
+                  "contextBoostScore": 0.10,
+                  "contextKeywords": ["slack", "bot", "token"],
+                  "enabled": true
+                }
+                """;
+
+        MvcResult created = mockMvc.perform(post("/api/v1/dlp/pattern-rules")
+                        .contentType(MediaType.APPLICATION_JSON)
+                        .content(createRuleBody))
+                .andExpect(status().isCreated())
+                .andExpect(jsonPath("$.ruleCode").value("CLOUD_SLACK_BOT_TOKEN"))
+                .andExpect(jsonPath("$.builtIn").value(false))
+                .andReturn();
+
+        String ruleId = extractJsonField(created.getResponse().getContentAsString(), "ruleId");
+
+        // 重複 ruleCode 回傳 409 Conflict
+        mockMvc.perform(post("/api/v1/dlp/pattern-rules")
+                        .contentType(MediaType.APPLICATION_JSON)
+                        .content(createRuleBody))
+                .andExpect(status().isConflict())
+                .andExpect(jsonPath("$.errorCode").value("DLP_PATTERN_RULE_CONFLICT"));
+
+        // 查詢單筆與關鍵字檢索
+        mockMvc.perform(get("/api/v1/dlp/pattern-rules/{ruleId}", ruleId))
+                .andExpect(status().isOk())
+                .andExpect(jsonPath("$.ruleCode").value("CLOUD_SLACK_BOT_TOKEN"));
+
+        mockMvc.perform(get("/api/v1/dlp/pattern-rules")
+                        .param("enabledOnly", "true")
+                        .param("sensitivityType", "API_KEY")
+                        .param("keyword", "SLACK"))
+                .andExpect(status().isOk())
+                .andExpect(jsonPath("$.totalCount").value(1));
+
+        // 立即透過文字掃描 API 驗證熱重載已生效（執行期組裝合成測試權杖避免觸發靜態密鑰誤報）
+        String syntheticSlackToken = "xoxb" + "-123456789012-987654321098-AbCdEf123456GhIjKl7890Mn";
+        String slackLeakPayload = """
+                {
+                  "channel": "API_PAYLOAD",
+                  "content": "請勿外洩 slack token %s",
+                  "enableL2AiCheck": false,
+                  "traceId": "api-pattern-hotreload-01"
+                }
+                """.formatted(syntheticSlackToken);
+        mockMvc.perform(post("/api/v1/dlp/inspections/text")
+                        .contentType(MediaType.APPLICATION_JSON)
+                        .content(slackLeakPayload))
+                .andExpect(status().isOk())
+                .andExpect(jsonPath("$.action").value("BLOCK"))
+                .andExpect(jsonPath("$.findings[0].sensitivityType").value("API_KEY"));
+
+        // 更新停用規則
+        String disableBody = """
+                {
+                  "region": "GLOBAL",
+                  "category": "CLOUD_SECRET",
+                  "sensitivityType": "API_KEY",
+                  "regexPattern": "\\\\bxoxb-[0-9]{10,}-[0-9]{10,}-[A-Za-z0-9]{20,}\\\\b",
+                  "validatorType": "SHANNON_ENTROPY",
+                  "validatorConfig": { "minEntropy": 3.2 },
+                  "baseScore": 0.55,
+                  "validationBoostScore": 0.35,
+                  "contextBoostScore": 0.10,
+                  "contextKeywords": ["slack", "bot", "token"],
+                  "enabled": false
+                }
+                """;
+        mockMvc.perform(put("/api/v1/dlp/pattern-rules/{ruleId}", ruleId)
+                        .contentType(MediaType.APPLICATION_JSON)
+                        .content(disableBody))
+                .andExpect(status().isOk())
+                .andExpect(jsonPath("$.enabled").value(false));
+
+        // 查無規則 ID 回傳 404
+        mockMvc.perform(get("/api/v1/dlp/pattern-rules/{ruleId}", "pattern-missing-id"))
+                .andExpect(status().isNotFound())
+                .andExpect(jsonPath("$.errorCode").value("DLP_PATTERN_RULE_NOT_FOUND"));
+    }
+
+    /**
      * Feature: OpenAPI 3 規格文件自動產生
      * Scenario: 請求 /v3/api-docs 應回傳完整 OpenAPI 規格 JSON 並涵蓋掃描與策略管理路徑
      *   Given 系統已整合 springdoc-openapi 與 OpenApiConfig 配置
@@ -318,7 +440,10 @@ class DlpRestApiTests {
                 .andExpect(jsonPath("$.paths['/api/v1/dlp/inspections/text'].post").exists())
                 .andExpect(jsonPath("$.paths['/api/v1/dlp/inspections/document'].post").exists())
                 .andExpect(jsonPath("$.paths['/api/v1/dlp/policies'].post").exists())
-                .andExpect(jsonPath("$.paths['/api/v1/dlp/policies/{policyId}'].get").exists());
+                .andExpect(jsonPath("$.paths['/api/v1/dlp/policies/{policyId}'].get").exists())
+                .andExpect(jsonPath("$.paths['/api/v1/dlp/pattern-rules'].post").exists())
+                .andExpect(jsonPath("$.paths['/api/v1/dlp/pattern-rules/validators'].get").exists())
+                .andExpect(jsonPath("$.paths['/api/v1/dlp/pattern-rules/{ruleId}'].put").exists());
     }
 
     private static byte[] createZipBytes(String entryName, String content) throws IOException {

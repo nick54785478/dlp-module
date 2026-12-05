@@ -353,4 +353,5 @@ public static double shannonEntropy(String value) {
 
 - [ ] **法規異動追蹤**：若台灣政府日後調整身分證、居留證或統一編號檢核公式，須同步更新本文件與對應演算法。
 - [ ] **熵值門檻調校**：若導入新的固定長度短金鑰（例如 16 字元以內），因短字串理論最大資訊熵較低，調整門檻前須以真實金鑰與假範例樣本實測分佈。
-- [ ] **公網 IP 需求確認**：目前預設僅攔截內部私有 IP；若特定合規需求需連同公司專屬公開 IP 段一併保護，建議另開專屬分類而非放寬 `INTERNAL_IP`。
+- [ ] **公網 IP 或專屬內網段擴充**：目前預設僅攔截 RFC 1918 與 `127/8`；若需保護企業專屬 CGNAT／VPC 或公開網段，可直接透過 API 新增規則並選用參數化驗證器 `CIDR_MATCH`（`validatorConfig.cidrs`）。
+- [ ] **跨國檢核碼與外掛擴充（Function Configurable）**：本階段已升級為開放式 `PatternValidatorStrategy` 註冊表（`GET /api/v1/dlp/pattern-rules/validators`），支援透過 JSON `validatorConfig` 免寫碼配置 `WEIGHTED_MODULO`（如日本 My Number）、`MOD97_IBAN`（歐盟 IBAN）、`CIDR_MATCH` 與 `SHANNON_ENTROPY`，詳見 [可自訂正則規則庫設計書](../../02-architecture/custom-pattern-rule-design.md)。

@@ -7,24 +7,31 @@ import com.dlp.infrastructure.engine.shared.DetectionMatch;
 import com.dlp.infrastructure.engine.shared.PatternRuleSpec;
 import com.google.re2j.Matcher;
 import com.google.re2j.Pattern;
-import org.springframework.stereotype.Component;
-
+import com.google.re2j.PatternSyntaxException;
 import java.util.ArrayList;
 import java.util.EnumMap;
 import java.util.List;
 import java.util.Locale;
 import java.util.Map;
+import java.util.Objects;
 import java.util.Set;
+import java.util.concurrent.atomic.AtomicReference;
+import org.springframework.stereotype.Component;
 
 /**
- * L1 結構化機敏資料偵測引擎（Google RE2/J + 演算法校驗 + 上下文視窗加權）。
+ * L1 結構化機敏資料偵測引擎（Google RE2/J + 可插拔演算法校驗 + 上下文視窗加權 + 無鎖原子熱重載）。
  * <p>
  * 本類別是實際執行「結構化機敏資料偵測」的核心引擎，專司偵測與評分、不耦合遮罩引擎：
  * <ol>
- *   <li>建構時預先編譯全部 12 類結構化機敏規則（使用 Google RE2/J 線性自動機，徹底杜絕 ReDoS 回溯風險）。</li>
- *   <li>掃描時僅依據策略傳入之 {@code enabledTypes} 開關清單，從規則表取出對應規則逐一比對。</li>
- *   <li>每筆候選命中依序通過：格式初篩 → 演算法校驗（失敗即淘汰）→ 上下文視窗加權 → 輸出純粹之 {@link DetectionMatch}，
- *       後續交由 {@code infrastructure/adapter} 統一協調遮罩引擎組裝零明文證據片段。</li>
+ *   <li><strong>一對多規則快照</strong>：以 {@link AtomicReference} 持有不可變
+ *       {@code Map<SensitivityType, List<PatternRuleSpec>>}，同一機敏大類（如 {@code API_KEY}）下可掛載多條
+ *       雲端／跨國規則（AWS、GCP、Stripe、Slack 等），高併發掃描零 DB 查詢、零鎖競爭。</li>
+ *   <li><strong>線性自動機零 ReDoS</strong>：所有正則均透過 Google RE2/J 編譯，寫入前透過
+ *       {@link #validateRegex(String)} 預檢語法合法性。</li>
+ *   <li><strong>無鎖 Copy-on-Write 熱重載</strong>：透過 {@link #reload(List)} 於背景完成新快照分組後原子切換，
+ *       維運人員透過 API 新增或停用規則時免重啟即時生效。</li>
+ *   <li><strong>純偵測職責（方案 A 解耦）</strong>：僅輸出純粹 {@link DetectionMatch}，
+ *       零明文證據統一由 {@code infrastructure/adapter} 層協調遮罩引擎組裝。</li>
  * </ol>
  */
 @Component
@@ -41,31 +48,83 @@ public class Re2jPatternDetectionEngine {
     private static final int CONTEXT_WINDOW_RADIUS = 32;
 
     /**
-     * API Key 判定為高隨機度真實金鑰的最低 Shannon Entropy 門檻（bits/char）
+     * 執行期無鎖讀取之預編譯規則快照（一對多：單一機敏大類可掛載多條規則）
      */
-    private static final double MIN_API_KEY_ENTROPY = 3.2;
+    private final AtomicReference<Map<SensitivityType, List<PatternRuleSpec>>> snapshotRef;
 
     /**
-     * JWT Token 判定為真實憑證的最低 Shannon Entropy 門檻（bits/char）
-     */
-    private static final double MIN_JWT_ENTROPY = 3.5;
-
-    /**
-     * 以機敏分類為鍵的預編譯規則查找表（於建構時初始化為不可變 Map）
-     */
-    private final Map<SensitivityType, PatternRuleSpec> ruleRegistry;
-
-    /**
-     * 建立並預編譯所有 L1 結構化機敏偵測規則。
+     * 建立並預編譯系統內建之 12 條預設 L1 結構化機敏偵測規則（啟動期可再由資料庫初始化器熱載入最新啟用規則）。
      */
     public Re2jPatternDetectionEngine() {
-        this.ruleRegistry = buildDefaultRules();
+        PatternValidatorRegistry builtInRegistry = PatternValidatorRegistry.withBuiltInDefaults();
+        List<PatternRuleSpec> builtInSpecs = BuiltInPatternRuleCatalog.defaults().stream()
+                .map(def -> new PatternRuleSpec(
+                        def.ruleCode(),
+                        def.sensitivityType(),
+                        compileRegex(def.regexPattern()),
+                        builtInRegistry.resolve(def.validatorType(), def.validatorConfig()),
+                        def.baseScore(),
+                        def.validationBoostScore(),
+                        def.contextBoostScore(),
+                        def.contextKeywords()
+                ))
+                .toList();
+        this.snapshotRef = new AtomicReference<>(groupImmutableSnapshot(builtInSpecs));
+    }
+
+    /**
+     * 使用 Google RE2/J 預檢正則語法是否合法可編譯（拒絕不合法或具回溯語法之正則）。
+     *
+     * @param regexPattern 待預檢之正則表達式字串
+     * @throws IllegalArgumentException 當正則空白或無法通過 RE2/J 編譯時拋出
+     */
+    public static void validateRegex(String regexPattern) {
+        compileRegex(regexPattern);
+    }
+
+    /**
+     * 編譯 RE2/J 正則表達式並將語法錯誤轉換為標準 {@link IllegalArgumentException}。
+     *
+     * @param regexPattern 正則表達式字串
+     * @return 預編譯完成之 RE2/J {@link Pattern}
+     * @throws IllegalArgumentException 當正則空白或語法不被 RE2/J 支援時拋出
+     */
+    public static Pattern compileRegex(String regexPattern) {
+        if (regexPattern == null || regexPattern.isBlank()) {
+            throw new IllegalArgumentException("regexPattern must not be null or blank");
+        }
+        try {
+            return Pattern.compile(regexPattern);
+        } catch (PatternSyntaxException ex) {
+            throw new IllegalArgumentException("Invalid RE2/J regex pattern: " + ex.getMessage(), ex);
+        }
+    }
+
+    /**
+     * 以無鎖原子切換方式熱重載所有啟用中之 L1 正則偵測規則快照。
+     *
+     * @param specs 最新啟用且已預編譯完成之規則規格清單
+     */
+    public void reload(List<PatternRuleSpec> specs) {
+        Objects.requireNonNull(specs, "specs must not be null");
+        snapshotRef.set(groupImmutableSnapshot(specs));
+    }
+
+    /**
+     * 取得目前線上快照中生效中之正則規則總數。
+     *
+     * @return 啟用規則筆數
+     */
+    public int activeRuleCount() {
+        return snapshotRef.get().values().stream()
+                .mapToInt(List::size)
+                .sum();
     }
 
     /**
      * 依策略啟用的機敏資料分類清單執行 L1 結構化規則掃描。
      * <p>
-     * 僅會執行 {@code enabledTypes} 中有勾選且存在於 {@link #ruleRegistry} 的規則；
+     * 僅會執行 {@code enabledTypes} 中有勾選且存在於當前快照的規則清單；
      * 未勾選的分類將直接略過不掃描。
      *
      * @param content      待掃描純文字內容
@@ -76,49 +135,61 @@ public class Re2jPatternDetectionEngine {
         if (content == null || content.isEmpty() || enabledTypes == null || enabledTypes.isEmpty()) {
             return List.of();
         }
+        Map<SensitivityType, List<PatternRuleSpec>> snapshot = snapshotRef.get();
         // 預先轉小寫一份，供所有規則的上下文視窗比對重複使用，避免迴圈內反覆配置字串
         String lowerContent = content.toLowerCase(Locale.ROOT);
         List<DetectionMatch> matches = new ArrayList<>();
 
-        // 依策略勾選的分類逐一查表執行對應偵測規則
+        // 依策略勾選的大類逐一查表，並遍歷該大類下所有啟用規則（支援一對多雲端／跨國規則）
         for (SensitivityType type : enabledTypes) {
-            PatternRuleSpec spec = ruleRegistry.get(type);
-            if (spec == null) {
-                // 非結構化規則類型（如 CUSTOM_KEYWORD、PERSON_NAME）交由其他偵測引擎處理，此處略過
+            List<PatternRuleSpec> specs = snapshot.get(type);
+            if (specs == null || specs.isEmpty()) {
                 continue;
             }
+            for (PatternRuleSpec spec : specs) {
+                scanSingleRule(content, lowerContent, spec, matches);
+            }
+        }
+        return matches;
+    }
 
-            // 第一段（格式初篩）：以預編譯 RE2/J 線性正則找出所有候選區間 [start, end)
-            Matcher matcher = spec.compiledPattern().matcher(content);
-            while (matcher.find()) {
-                int start = matcher.start();
-                int end = matcher.end();
-                String matchedText = content.substring(start, end);
+    /**
+     * 針對單條正則規則執行三段式偵測（格式初篩 → 演算法校驗 → 上下文加權）。
+     */
+    private void scanSingleRule(
+            String content,
+            String lowerContent,
+            PatternRuleSpec spec,
+            List<DetectionMatch> out
+    ) {
+        // 第一段（格式初篩）：以預編譯 RE2/J 線性正則找出所有候選區間 [start, end)
+        Matcher matcher = spec.compiledPattern().matcher(content);
+        while (matcher.find()) {
+            int start = matcher.start();
+            int end = matcher.end();
+            String matchedText = content.substring(start, end);
 
-                // 第二段（確定性演算法校驗）：檢核碼／Luhn／私有網段／資訊熵不通過者直接淘汰，防止假陽性誤報
-                boolean validationPassed = true;
-                if (spec.validator() != null) {
-                    validationPassed = spec.validator().test(matchedText);
-                    if (!validationPassed) {
-                        continue;
-                    }
+            // 第二段（確定性演算法校驗）：檢核碼／Luhn／私有網段／資訊熵不通過者直接淘汰，防止假陽性誤報
+            boolean validationPassed = true;
+            if (spec.validator() != null) {
+                validationPassed = spec.validator().test(matchedText);
+                if (!validationPassed) {
+                    continue;
                 }
+            }
 
-                // 第三段（上下文視窗加權）：檢查命中位置前後各 32 字元是否出現關聯語境關鍵字
-                boolean contextMatched = hasContextKeyword(lowerContent, start, end, spec.contextKeywords());
+            // 第三段（上下文視窗加權）：檢查命中位置前後各 32 字元是否出現關聯語境關鍵字
+            boolean contextMatched = hasContextKeyword(lowerContent, start, end, spec.contextKeywords());
 
-                // 彙整三段分數（上限 1.0），輸出純 DetectionMatch（去敏證據交由 adapter 層統一產出）
-                double totalScore = calculateScore(spec, validationPassed, contextMatched);
-
-                matches.add(new DetectionMatch(
+            // 彙整三段分數（上限 1.0），輸出純 DetectionMatch（去敏證據交由 adapter 層統一產出）
+            double totalScore = calculateScore(spec, validationPassed, contextMatched);
+            out.add(new DetectionMatch(
                     spec.sensitivityType(),
                     new TextSpan(start, end),
                     new ConfidenceScore(totalScore),
                     DETECTOR_NAME
-                ));
-            }
+            ));
         }
-        return matches;
     }
 
     /**
@@ -147,7 +218,7 @@ public class Re2jPatternDetectionEngine {
      * @param lowerContent 已轉小寫的完整待檢文本
      * @param start        命中起始索引（含）
      * @param end          命中結束索引（不含）
-     * @param keywords     該分類對應之上下文關鍵字清單
+     * @param keywords     該規則對應之上下文關鍵字清單
      * @return {@code true} 表示周邊語境命中關鍵字
      */
     private boolean hasContextKeyword(String lowerContent, int start, int end, List<String> keywords) {
@@ -166,145 +237,17 @@ public class Re2jPatternDetectionEngine {
     }
 
     /**
-     * 建立並預編譯系統內建的 12 類結構化機敏偵測規則表。
-     *
-     * @return 不可變的分類與規則規格對照表
+     * 將規則清單依 {@link SensitivityType} 分組為完全不可變的快照 Map。
      */
-    private static Map<SensitivityType, PatternRuleSpec> buildDefaultRules() {
-        Map<SensitivityType, PatternRuleSpec> rules = new EnumMap<>(SensitivityType.class);
-
-        // 1. 台灣國民身分證字號：英文字母 + 性別碼(1/2) + 8碼數字；無上下文 0.80 (MASK)、有上下文 1.00 (BLOCK)
-        rules.put(SensitivityType.TW_NATIONAL_ID, new PatternRuleSpec(
-            SensitivityType.TW_NATIONAL_ID,
-            Pattern.compile("(?i)\\b[A-Z][12]\\d{8}\\b"),
-            PatternChecksumValidators::isValidTaiwanNationalId,
-            0.40,
-            0.40,
-            0.20,
-            List.of("身分證", "身分證字號", "身份證", "國民身分證", "id", "national id", "roc id")
-        ));
-
-        // 2. 台灣新舊式居留證：第二碼為 8/9（新制）或 A-D（舊制）；無上下文 0.80、有上下文 1.00
-        rules.put(SensitivityType.TW_RESIDENT_CERTIFICATE, new PatternRuleSpec(
-            SensitivityType.TW_RESIDENT_CERTIFICATE,
-            Pattern.compile("(?i)\\b[A-Z](?:[89]|[A-D])\\d{8}\\b"),
-            PatternChecksumValidators::isValidTaiwanResidentCertificate,
-            0.40,
-            0.40,
-            0.20,
-            List.of("居留證", "統一證號", "外僑", "arc", "resident")
-        ));
-
-        // 3. 台灣公司統一編號（8碼）：因隨機8位數字撞號率較高(1/5)，無上下文僅 0.60 (AUDIT)，出現「統編／發票」才升至 0.95 (BLOCK)
-        rules.put(SensitivityType.TW_UNIFIED_BUSINESS_NO, new PatternRuleSpec(
-            SensitivityType.TW_UNIFIED_BUSINESS_NO,
-            Pattern.compile("\\b\\d{8}\\b"),
-            PatternChecksumValidators::isValidTaiwanUnifiedBusinessNo,
-            0.30,
-            0.30,
-            0.35,
-            List.of("統編", "統一編號", "營利事業", "發票", "tax id", "ubn", "gui")
-        ));
-
-        // 4. 台灣手機號碼：支援 +886 / 09xx 與連字號／空白分隔；無上下文 0.70、有上下文 0.95
-        rules.put(SensitivityType.TW_MOBILE_PHONE, new PatternRuleSpec(
-            SensitivityType.TW_MOBILE_PHONE,
-            Pattern.compile("(?:\\+?886[- ]?9\\d{2}[- ]?\\d{3}[- ]?\\d{3}|\\b09\\d{2}[- ]?\\d{3}[- ]?\\d{3}\\b)"),
-            value -> true,
-            0.50,
-            0.20,
-            0.25,
-            List.of("手機", "行動電話", "電話", "聯絡", "mobile", "phone", "tel")
-        ));
-
-        // 5. 台灣市話號碼：區碼 02–08 搭配分隔符號與 7–8 碼號碼；無上下文 0.55、有上下文 0.85
-        rules.put(SensitivityType.TW_LANDLINE_PHONE, new PatternRuleSpec(
-            SensitivityType.TW_LANDLINE_PHONE,
-            Pattern.compile("\\b0[2-8][- )]\\d{3,4}[- ]?\\d{4}\\b"),
-            value -> true,
-            0.40,
-            0.15,
-            0.30,
-            List.of("市話", "電話", "分機", "公司電話", "tel", "phone")
-        ));
-
-        // 6. 信用卡號：支援 4-4-4-4、Amex 4-6-5 與連續 13–16 碼，搭配 Luhn 演算法校驗；無上下文 0.80、有上下文 1.00
-        rules.put(SensitivityType.CREDIT_CARD, new PatternRuleSpec(
-            SensitivityType.CREDIT_CARD,
-            Pattern.compile("\\b(?:\\d{4}[- ]?\\d{4}[- ]?\\d{4}[- ]?\\d{4}|\\d{4}[- ]?\\d{6}[- ]?\\d{5}|\\d{13,16})\\b"),
-            PatternChecksumValidators::isValidCreditCardLuhn,
-            0.40,
-            0.40,
-            0.20,
-            List.of("信用卡", "卡號", "刷卡", "visa", "mastercard", "jcb", "credit card", "card")
-        ));
-
-        // 7. 電子郵件地址：標準 Email 格式；無上下文 0.70、有上下文 0.90
-        rules.put(SensitivityType.EMAIL, new PatternRuleSpec(
-            SensitivityType.EMAIL,
-            Pattern.compile("\\b[A-Za-z0-9._%+-]+@[A-Za-z0-9.-]+\\.[A-Za-z]{2,}\\b"),
-            value -> true,
-            0.55,
-            0.15,
-            0.20,
-            List.of("信箱", "電郵", "電子郵件", "email", "e-mail", "mail")
-        ));
-
-        // 8. 內部私有 IPv4：限 RFC 1918 (10/8, 172.16/12, 192.168/16) 與 127/8，公網 IP 直接排除；無上下文 0.60、有上下文 0.85
-        rules.put(SensitivityType.INTERNAL_IP, new PatternRuleSpec(
-            SensitivityType.INTERNAL_IP,
-            Pattern.compile("\\b(?:\\d{1,3}\\.){3}\\d{1,3}\\b"),
-            PatternChecksumValidators::isValidPrivateIpv4,
-            0.35,
-            0.25,
-            0.25,
-            List.of("內網", "伺服器", "主機", "位址", "ip", "host", "server", "internal")
-        ));
-
-        // 9. 雲端／AI 服務 API Key：AWS(AKIA)、Google(AIza)、GitHub(ghp_)、OpenAI(sk-) + 資訊熵 >= 3.2 排除假範例；無上下文即 0.90
-        rules.put(SensitivityType.API_KEY, new PatternRuleSpec(
-            SensitivityType.API_KEY,
-            Pattern.compile("(?:AKIA[0-9A-Z]{16}|AIza[0-9A-Za-z_-]{35}|ghp_[0-9A-Za-z]{36}|sk-[A-Za-z0-9_-]{20,})"),
-            value -> PatternChecksumValidators.shannonEntropy(value) >= MIN_API_KEY_ENTROPY,
-            0.50,
-            0.40,
-            0.10,
-            List.of("api", "key", "token", "secret", "金鑰", "密鑰", "憑證")
-        ));
-
-        // 10. JWT 權杖：三段 Base64URL (eyJ...eyJ...) + 資訊熵 >= 3.5；無上下文即 0.90
-        rules.put(SensitivityType.JWT_TOKEN, new PatternRuleSpec(
-            SensitivityType.JWT_TOKEN,
-            Pattern.compile("\\beyJ[A-Za-z0-9_-]{10,}\\.eyJ[A-Za-z0-9_-]{10,}\\.[A-Za-z0-9_-]{10,}\\b"),
-            value -> PatternChecksumValidators.shannonEntropy(value) >= MIN_JWT_ENTROPY,
-            0.55,
-            0.35,
-            0.10,
-            List.of("jwt", "bearer", "authorization", "token", "權杖")
-        ));
-
-        // 11. PEM 格式私鑰標頭：一旦命中即視為極高風險 (1.00)
-        rules.put(SensitivityType.PRIVATE_KEY, new PatternRuleSpec(
-            SensitivityType.PRIVATE_KEY,
-            Pattern.compile("-----BEGIN (?:RSA |EC |DSA |OPENSSH |ENCRYPTED )?PRIVATE KEY-----"),
-            value -> true,
-            0.95,
-            0.05,
-            0.0,
-            List.of("private key", "私鑰", "pem")
-        ));
-
-        // 12. 資料庫或服務連線字串：JDBC URL 或含帳密之 mongodb/postgres/mysql/redis/amqp URI；無上下文 0.85、有上下文 1.00
-        rules.put(SensitivityType.CONNECTION_STRING, new PatternRuleSpec(
-            SensitivityType.CONNECTION_STRING,
-            Pattern.compile("(?i)(?:jdbc:(?:postgresql|mysql|mariadb|oracle|sqlserver|h2):[^\\s\"']+|(?:mongodb(?:\\+srv)?|postgres(?:ql)?|mysql|redis|amqp)://[^\\s\"':]+:[^\\s\"'@]+@[^\\s\"']+)"),
-            value -> true,
-            0.55,
-            0.30,
-            0.15,
-            List.of("datasource", "jdbc", "connection", "連線字串", "資料庫", "password")
-        ));
-
-        return Map.copyOf(rules);
+    private static Map<SensitivityType, List<PatternRuleSpec>> groupImmutableSnapshot(List<PatternRuleSpec> specs) {
+        Map<SensitivityType, List<PatternRuleSpec>> mutable = new EnumMap<>(SensitivityType.class);
+        for (PatternRuleSpec spec : specs) {
+            mutable.computeIfAbsent(spec.sensitivityType(), ignored -> new ArrayList<>()).add(spec);
+        }
+        Map<SensitivityType, List<PatternRuleSpec>> frozen = new EnumMap<>(SensitivityType.class);
+        for (Map.Entry<SensitivityType, List<PatternRuleSpec>> entry : mutable.entrySet()) {
+            frozen.put(entry.getKey(), List.copyOf(entry.getValue()));
+        }
+        return Map.copyOf(frozen);
     }
 }

@@ -105,6 +105,11 @@
 | `PUT /api/v1/dlp/policies/{policyId}` | 更新既有防護策略之啟用狀態、偵測分類與門檻 |
 | `GET /api/v1/dlp/policies/{policyId}` | 查詢單一防護策略明細 |
 | `GET /api/v1/dlp/policies?enabledOnly=&keyword=` | 依啟用狀態與關鍵字檢索防護策略清單 |
+| `POST /api/v1/dlp/pattern-rules` | 新增自訂 L1 正則規則（RE2/J 預檢＋零停機熱重載） |
+| `PUT /api/v1/dlp/pattern-rules/{ruleId}` | 更新或停用既有 L1 正則規則並即時刷新引擎快照 |
+| `GET /api/v1/dlp/pattern-rules/{ruleId}` | 查詢單筆 L1 正則規則明細 |
+| `GET /api/v1/dlp/pattern-rules?enabledOnly=&region=&sensitivityType=&keyword=` | 依啟用狀態、區域、機敏大類與關鍵字檢索正則規則庫 |
+| `GET /api/v1/dlp/pattern-rules/validators` | 動態查詢系統已註冊之開放式驗證器（含參數化通用引擎與外掛策略） |
 
 ### 快速掃描測試範例
 
@@ -137,10 +142,10 @@ dlp-module/
 │   ├── infrastructure/
 │   │   ├── adapter/                       # Outbound Port 適配器匯聚點（Policy / Audit / Masker / Pattern / Dictionary / Edm / Extractor）
 │   │   ├── engine/                        # 本機核心技術引擎（detection/{pattern, dictionary, edm}、extraction、masking、shared）
-│   │   └── persistence/                   # 充血持久化 Entity 與 JPA Repository（policy / rule / audit / finding / converter）
+│   │   └── persistence/                   # 充血持久化 Entity 與 JPA Repository（policy / rule / patternrule / audit / finding / converter）
 │   ├── presentation/                      # REST Controller、Request/Response Resource、Assembler 與全域例外處理
 │   └── config/                            # Spring Bean 組裝（config/）、外部化屬性（properties/）與示範資料初始化（init/）
-└── src/test/java/com/dlp/                 # 44 項 UseCase、引擎、環境變數綁定、範本端對端、JPA 持久化與 MockMvc REST API 自動化測試
+└── src/test/java/com/dlp/                 # 49 項 UseCase、引擎、開放式驗證器、環境變數綁定、熱重載、範本端對端與 MockMvc REST API 測試
 ```
 
 ---
@@ -149,8 +154,8 @@ dlp-module/
 
 * **P0 — MVP 純文字掃描閉環**：✅ 已完成（L1 12 類結構化規則、三段防誤報計分、無金鑰遮罩、零明文稽核、策略 CRUD、REST API、OpenAPI 3）
 * **P1 — 詞典、多格式檔案掃描與表現層**：✅ 已完成（Aho-Corasick 敏感詞典 `DictionaryDetectorAdapter`、Apache Tika 4.2.0 Magic Bytes 擷取與 ZIP Bomb 防護、`InspectDocumentUseCase`、檔案上傳 REST API 與 11 份測試範本；**35 / 35 測試全數通過**）
-* **P2 — 企業精準名單與外部 KMS 邊界**：🚧 進行中（✅ `P2-9` Guava EDM 精準名單比對已完成，L1 三大引擎全數到位、**44 / 44 測試通過**；⬜ `P2-10` 外部 KMS 委派整合）
-* **P3 — 規則動態化與資安治理閉環**：⬜ 規劃中（`PatternRuleEntity` 可自訂規則庫與熱重載、策略規則覆寫生效與詞典資料庫化、去敏稽核查詢 API）
+* **P2 — 企業精準名單與外部 KMS 邊界**：✅ 階段完成（✅ `P2-9` Guava EDM 精準名單比對已完成，L1 三大引擎全數到位；⏸️ `P2-10` 外部 KMS 委派已保留 `ExternalDataProtectorPort` 介面、Fail-Closed 501 護欄與設計書，待對接實體 KMS 時按需接入）
+* **P3 — 規則動態化與資安治理閉環**：🚧 進行中（✅ `P3-11` `PatternRuleEntity` + 開放式 `PatternValidatorStrategy` 參數化驗證器、12 條預載 Default 與無鎖熱重載已完成，**49 / 49 測試通過**；⬜ `P3-12` 策略規則覆寫生效與詞典資料庫化；⬜ `P3-13` 去敏稽核查詢 API）
 * **P4 — L2 本機 AI 進階辨識（選配）**：⬜ 規劃中（ONNX / DJL 本機 NER、Spring AI Ollama 本機語意覆核）
 
 完整階段規劃請參閱 [功能實作優先序與落地路線圖](./doc/01-overview/implementation-roadmap.md)。
@@ -162,6 +167,6 @@ dlp-module/
 完整文件目錄與角色閱讀路徑請見 **[doc/README.md](./doc/README.md)**：
 
 * **專案總覽**：[系統架構與技術棧](./doc/01-overview/dlp-architecture-and-tech-stack.md) ｜ [實作路線圖](./doc/01-overview/implementation-roadmap.md) ｜ [產品與技術 Backlog](./doc/01-overview/backlog.md)
-* **架構與資料設計**：[Outbound Ports 契約](./doc/02-architecture/outbound-ports.md) ｜ [持久化 Entity 設計](./doc/02-architecture/persistence-entity-design.md) ｜ [企業精準名單比對設計（P2-9 EDM）](./doc/02-architecture/exact-data-match-design.md) ｜ [可自訂正則規則庫設計（P3-11）](./doc/02-architecture/custom-pattern-rule-design.md)
+* **架構與資料設計**：[Outbound Ports 契約](./doc/02-architecture/outbound-ports.md) ｜ [持久化 Entity 設計](./doc/02-architecture/persistence-entity-design.md) ｜ [企業精準名單比對設計（P2-9 EDM）](./doc/02-architecture/exact-data-match-design.md) ｜ [外部 KMS 委派整合設計（P2-10）](./doc/02-architecture/external-kms-delegation-design.md) ｜ [可自訂正則規則庫設計（P3-11）](./doc/02-architecture/custom-pattern-rule-design.md)
 * **偵測與計分維護手冊**：[純文字掃描機制總覽](./doc/03-mechanism/text-inspection-mechanism-maintenance.md) ｜ [敏感詞典（Aho-Corasick）](./doc/03-mechanism/dictionary-detection-mechanism.md) ｜ [企業精準名單（EDM）](./doc/03-mechanism/edm-detection-mechanism.md) ｜ [階段一](./doc/03-mechanism/scoring/stage-1-format-screening.md) ｜ [階段二](./doc/03-mechanism/scoring/stage-2-algorithmic-validation.md) ｜ [階段三](./doc/03-mechanism/scoring/stage-3-context-window-scoring.md) ｜ [階段四](./doc/03-mechanism/scoring/stage-4-aggregation-and-disposition.md)
 * **測試指南**：[本機啟動與 API 測試指南](./doc/04-testing/api-testing-guide.md) ｜ [敏感詞典專項測試指南](./doc/04-testing/dictionary-testing-guide.md) ｜ [檔案 DLP 專項測試指南](./doc/04-testing/document-testing-guide.md) ｜ [EDM 精準名單測試指南](./doc/04-testing/edm-testing-guide.md) ｜ [檔案測試範本集](./doc/04-testing/templates/README.md)

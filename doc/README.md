@@ -15,8 +15,9 @@ doc/
 │   └── backlog.md                                   # 產品與技術 Backlog（P3 動態規則庫、跨國擴充與維運項目）
 ├── 02-architecture/                                 # 02. 系統與資料設計
 │   ├── outbound-ports.md                            # Application 層 10 個 Outbound Port 契約設計
-│   ├── persistence-entity-design.md                 # 4 張持久化資料表與充血 Entity 設計說明
+│   ├── persistence-entity-design.md                 # 5 張持久化資料表與充血 Entity 設計說明（含 PatternRuleEntity）
 │   ├── exact-data-match-design.md                   # P2-9 L1 企業精準名單比對（Guava BloomFilter + Salted SHA-256）設計書
+│   ├── external-kms-delegation-design.md            # P2-10 外部 KMS／加密委派整合（ExternalDataProtectorPort）設計書
 │   └── custom-pattern-rule-design.md                # P3-11 可自訂正則規則庫（PatternRuleEntity + ValidatorRegistry）設計書
 ├── 03-mechanism/                                    # 03. 業務偵測、計分與處置維護手冊
 │   ├── text-inspection-mechanism-maintenance.md     # 純文字掃描、計分與處置機制總覽
@@ -52,9 +53,10 @@ doc/
 | 文件 | 說明 |
 | :--- | :--- |
 | [outbound-ports.md](./02-architecture/outbound-ports.md) | 六角形架構下 10 個 Outbound Port 的職責邊界、輸入輸出契約與技術隔離規範。 |
-| [persistence-entity-design.md](./02-architecture/persistence-entity-design.md) | 策略（`PolicyEntity`）、規則（`PolicyRuleEntity`）、稽核主檔（`InspectionAuditEntity`）與命中明細（`InspectionFindingEntity`）的欄位語意、零明文原則與實際業務場景範例。 |
+| [persistence-entity-design.md](./02-architecture/persistence-entity-design.md) | 策略（`PolicyEntity`）、策略覆寫（`PolicyRuleEntity`）、全域正則規則庫（`PatternRuleEntity`）、稽核主檔（`InspectionAuditEntity`）與命中明細（`InspectionFindingEntity`）5 張表之欄位語意、零明文原則與實際業務場景範例。 |
 | [exact-data-match-design.md](./02-architecture/exact-data-match-design.md) | **P2-9 設計規格書**：企業精準名單比對（EDM），涵蓋雙階段 BloomFilter + 精準雜湊確認、防彩虹表 Salted SHA-256、NFKC 正規化分詞與效能估算。 |
-| [custom-pattern-rule-design.md](./02-architecture/custom-pattern-rule-design.md) | **P3-11 設計規格書**：可自訂正則規則庫（`PatternRuleEntity`、`ValidatorRegistry`、12 條預載 Default、RE2/J 寫入預檢與 `AtomicReference` 熱重載架構）。 |
+| [external-kms-delegation-design.md](./02-architecture/external-kms-delegation-design.md) | **P2-10 設計規格書**：外部 KMS／加密委派整合（零金鑰託管邊界、批次 REST 契約、區間合併回填、逾時重試與 `FAIL_CLOSED`／`FALLBACK_MASK` 失敗策略）。 |
+| [custom-pattern-rule-design.md](./02-architecture/custom-pattern-rule-design.md) | **P3-11 設計規格書**：可自訂正則規則庫與開放式驗證器（`PatternRuleEntity`、`validator_config` JSON、`PatternValidatorStrategy` 參數化引擎／外掛擴充、12 條預載 Default、RE2/J 預檢與無鎖熱重載）。 |
 
 ### 03. 業務偵測、計分與處置維護手冊（`03-mechanism/`）
 

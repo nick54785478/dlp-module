@@ -10,6 +10,8 @@
 | 狀態 | 說明 |
 | :---: | :--- |
 | **`Next`** | 下一個即將啟動的主線開發項目 |
+| **`In Progress`** | 目前進行中的開發項目 |
+| **`Deferred`** | 已保留契約與設計書，與後續功能零相依，待實際對接系統確定後按需實作 |
 | **`Designed`** | 架構與資料模型設計已完成並落地於 `doc/`，待前置里程碑完成後排程實作 |
 | **`Planned`** | 已納入中長期路線圖，待啟動前補齊細部設計 |
 | **`Idea`** | 備選演進構想，依實際導入場景決定是否排期 |
@@ -21,7 +23,7 @@
 | 編號 | 項目名稱 | 狀態 | 前置依賴 | 目標價值與交付重點 |
 | :---: | :--- | :---: | :---: | :--- |
 | **P2-9** | **L1 企業精準名單比對（EDM）** | `Done` | P1 完成 | 已實作 Guava `BloomFilter` + Salted SHA-256 + 選配精準雜湊確認、NFKC 正規化與智慧分詞（`BloomFilterEdmEngine` + `ExactDataMatcherAdapter`）。詳見 [exact-data-match-design.md](../02-architecture/exact-data-match-design.md)。 |
-| **P2-10** | **外部 KMS / 加密委派整合** | `Next` | P1 完成 | 實作 `ExternalDataProtectorPort` 對接範例與可配置外部 KMS／Tokenization Adapter，處理 `DELEGATE_ENCRYPT` 處置分支之逾時與 Fail-Closed 安全回退。 |
+| **P2-10** | **外部 KMS / 加密委派整合** | `Deferred` | P1 完成 | 已保留 `ExternalDataProtectorPort` 契約、Fail-Closed 預設實作（HTTP 501）與完整設計書 [external-kms-delegation-design.md](../02-architecture/external-kms-delegation-design.md)；與後續 P3/P4 零相依，待實際對接之企業 KMS / Vault 規格確認後再接入。 |
 
 ---
 
@@ -29,8 +31,8 @@
 
 | 編號 | 項目名稱 | 狀態 | 前置依賴 | 目標價值與設計參考 |
 | :---: | :--- | :---: | :---: | :--- |
-| **P3-11** (`BL-01`) | **可自訂正則規則庫（`PatternRuleEntity` + `ValidatorRegistry`）** | `Designed` | P2-9、P2-10 | 將 `Re2jPatternDetectionEngine` 內 12 條硬編碼規則升級為 DB 持久化規則庫（預載 12 條 `builtIn=true` 預設規則）、RE2/J 寫入預檢、熱重載快照與 CRUD API，支援免發版擴充雲端金鑰與跨國規則。詳見 [custom-pattern-rule-design.md](../02-architecture/custom-pattern-rule-design.md)。 |
-| **P3-12** (`BL-02`/`03`) | **策略規則覆寫生效與敏感詞典資料庫化** | `Planned` | P3-11 | 1. 讓 `dlp_policy_rule` 策略級微調於掃描期正式覆蓋全域規則預設值。<br>2. 將 P1-6 敏感詞典從 `application.yml` 升級為 DB 持久化（`DictionaryKeywordEntity`）＋REST 管理端點，異動時背景重建 Aho-Corasick `Trie` 並原子熱切換。 |
+| **P3-11** (`BL-01`) | **可自訂正則規則庫與開放式驗證器（`PatternRuleEntity` + `PatternValidatorStrategy`）** | `Done` | P2-9 | 已實作 `dlp_pattern_rule`（含 `validator_config` JSON 與 12 條預載 `builtIn=true` 預設規則）、開放式 `PatternValidatorStrategy`（內建 `WEIGHTED_MODULO`、`MOD97_IBAN`、`CIDR_MATCH`、`SHANNON_ENTROPY`、`LUHN` 等 10 組並支援 Spring DI 外掛擴充）、RE2/J 預檢、無鎖熱重載與 `/api/v1/dlp/pattern-rules`（含 `/validators`）API。詳見 [custom-pattern-rule-design.md](../02-architecture/custom-pattern-rule-design.md)。 |
+| **P3-12** (`BL-02`/`03`) | **策略規則覆寫生效與敏感詞典資料庫化** | `Next` | P3-11 | 1. 讓 `dlp_policy_rule` 策略級微調於掃描期正式覆蓋全域規則預設值。<br>2. 將 P1-6 敏感詞典從 `application.yml` 升級為 DB 持久化（`DictionaryKeywordEntity`）＋REST 管理端點，異動時背景重建 Aho-Corasick `Trie` 並原子熱切換。 |
 | **P3-13** (`BL-06`) | **去敏稽核紀錄查詢與統計 API（`GET /api/v1/dlp/audits`）** | `Planned` | P1 完成 | 提供依 `traceId`、策略、通道、處置動作與時間區間分頁檢索去敏稽核紀錄與命中明細之唯讀 Query UseCase 與 REST 端點。 |
 
 ---
@@ -48,7 +50,7 @@
 
 | 編號 | 項目名稱 | 狀態 | 前置依賴 | 目標價值與交付重點 |
 | :---: | :--- | :---: | :---: | :--- |
-| **BL-04** | **多國法規與多雲憑證規則包** | `Planned` | P3-11 | 基於 `PatternRuleEntity` + `ValidatorRegistry` 提供開箱選配規則包：跨國（US SSN、JP My Number、EU IBAN Mod-97、SG NRIC）與多雲（Azure SAS、Slack `xoxb-`、Stripe `sk_live_`、Anthropic `sk-ant-`）。 |
+| **BL-04** | **多國法規與多雲憑證規則包（含獨立驗證器定義表評估）** | `Planned` | P3-11 | 基於 `PatternRuleEntity` + 開放式 `PatternValidatorStrategy` 提供開箱選配規則包（美、日、歐、中、星、Azure、Slack、Stripe、Anthropic）；並於跨國驗證器大量共用時，評估抽離獨立 `dlp_pattern_validator` 驗證器定義表及擴充 `WEIGHTED_MODULO` 字母查表（`charMap` / `checkDigitAlphabet` / `sumProductDigits`）。 |
 | **BL-05** | **開放式 `SensitivityType` 值物件演進（路徑 B）** | `Idea` | P3-11、BL-04 | 若跨國場景需要讓自訂區域類型直接成為策略 `enabledTypes` 一級分類，將 `SensitivityType` 由封閉 `enum` 演進為開放式 Value Object（保留內建常數）。 |
 | **BL-07** | **正式關聯式資料庫與 Schema 版本遷移** | `Planned` | P3-11 | 整合 Flyway（或 Liquibase）管理 `dlp_policy`、`dlp_policy_rule`、`dlp_pattern_rule`、`dlp_inspection_audit`、`dlp_inspection_finding` DDL 版本，提供 PostgreSQL / MySQL 正式環境 Profile。 |
 | **BL-08** | **可觀測性指標（Micrometer / Prometheus）** | `Idea` | P2 完成 | 透過 Spring Boot Actuator 暴露掃描延遲（P50/P95/P99）、各偵測器命中數、處置動作分佈（`ALLOW/AUDIT/MASK/BLOCK`）與 ZIP Bomb 攔截計數指標。 |

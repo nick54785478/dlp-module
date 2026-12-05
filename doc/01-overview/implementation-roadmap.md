@@ -111,7 +111,7 @@ flowchart TD
 | 優先序 | 任務項目 | 涉及元件 / Port | 核心交付與驗收標準 |
 | :---: | :--- | :--- | :--- |
 | **P2-9** | **L1 企業精準名單比對 (EDM)** | `ExactDataMatcherPort`<br>`infrastructure/engine/detection/edm`<br>`ExactDataMatcherAdapter` | 1. 以 Guava `BloomFilter` + Salted SHA-256 + 選配二次精準確認實作零明文精準名單比對（詳見 [exact-data-match-design.md](../02-architecture/exact-data-match-design.md)）。<br>2. 實作統一正規化（NFKC / 小寫 / 去分隔符）與智慧分詞，嚴守與 `DataMaskingEngine` 零耦合並補齊測試。 |
-| **P2-10** | **外部 KMS / 加密委派整合** | `ExternalDataProtectorPort`<br>`infrastructure/external/kms`<br>`ExternalDataProtectorAdapter` | 1. 嚴守 DLP 不管金鑰邊界，對接 `DELEGATE_ENCRYPT` 處置分支。<br>2. 實作可配置之外部 KMS／Tokenization 服務呼叫轉接器（含逾時、失敗回退／阻斷策略與測試）。 |
+| **P2-10** | **外部 KMS / 加密委派整合** | `ExternalDataProtectorPort`<br>`infrastructure/external/kms`<br>`ExternalDataProtectorAdapter` | 1. 嚴守 DLP 不管金鑰邊界，對接 `DELEGATE_ENCRYPT` 處置分支（詳見 [external-kms-delegation-design.md](../02-architecture/external-kms-delegation-design.md)）。<br>2. 實作可配置之外部 KMS／Tokenization 服務呼叫轉接器（含逾時、失敗回退／阻斷策略與測試）。 |
 
 ---
 
@@ -149,8 +149,8 @@ flowchart TD
 - [x] **P1-7**：檔案解析與文件掃描（Apache Tika + ZIP Bomb 防護 + `InspectDocumentUseCase`）
 - [x] **P1-8**：表現層入口與防腐組裝（Resource + Assembler + Controller + MockMvc 測試）
 - [x] **P2-9**：L1 企業精準名單比對（Guava `BloomFilter` + `ExactDataMatcherAdapter`）
-- [ ] **P2-10**：外部 KMS / 加密委派整合（`ExternalDataProtectorAdapter`）
-- [ ] **P3-11**：可自訂正則規則庫與熱重載（`PatternRuleEntity` + `ValidatorRegistry` + 12 條預載 Default，見 [custom-pattern-rule-design.md](../02-architecture/custom-pattern-rule-design.md)）
+- [~] **P2-10**：外部 KMS / 加密委派整合（**保留介面／按需接入**：已保留 `ExternalDataProtectorPort` + Fail-Closed 501 與設計書 [external-kms-delegation-design.md](../02-architecture/external-kms-delegation-design.md)，與後續階段零相依）
+- [x] **P3-11**：可自訂正則規則庫與開放式驗證器熱重載（`PatternRuleEntity` + `validator_config` JSON + 開放式 `PatternValidatorStrategy` 10 組內建含 `WEIGHTED_MODULO`/`MOD97_IBAN`/`CIDR_MATCH`/`SHANNON_ENTROPY` + 12 條預載 Default + `/api/v1/dlp/pattern-rules` & `/validators`，見 [custom-pattern-rule-design.md](../02-architecture/custom-pattern-rule-design.md)）
 - [ ] **P3-12**：策略規則覆寫生效與敏感詞典資料庫熱重載（`PolicyRuleEntity` 接入管線 + `DictionaryKeywordEntity`）
 - [ ] **P3-13**：去敏稽核紀錄檢索與統計 API（`GET /api/v1/dlp/audits`）
 - [ ] **P4-14**：L2 本地 NER 辨識（ONNX Runtime + DJL + `NerDetectorAdapter`）

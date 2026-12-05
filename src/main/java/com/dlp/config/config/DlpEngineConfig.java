@@ -6,6 +6,9 @@ import com.dlp.config.properties.DlpExtractionProperties;
 
 import com.dlp.infrastructure.engine.detection.dictionary.AhoCorasickDictionaryEngine;
 import com.dlp.infrastructure.engine.detection.edm.BloomFilterEdmEngine;
+import com.dlp.infrastructure.engine.detection.pattern.PatternValidatorRegistry;
+import com.dlp.infrastructure.engine.detection.pattern.validator.BuiltInPatternValidatorStrategies;
+import com.dlp.infrastructure.engine.detection.pattern.validator.PatternValidatorStrategy;
 import com.dlp.infrastructure.engine.extraction.TikaContentExtractionEngine;
 import com.dlp.infrastructure.engine.shared.DictionaryKeywordSpec;
 import com.dlp.infrastructure.engine.shared.EdmIndexConfig;
@@ -122,5 +125,30 @@ public class DlpEngineConfig {
             log.warn("[DLP-EDM] EDM engine is enabled but 0 fingerprints are loaded; set DLP_EDM_PREHASHED_FINGERPRINTS or DLP_EDM_SEED_VALUES to activate matching.");
         }
         return engine;
+    }
+
+    /**
+     * 註冊開放式 L1 正則規則驗證器註冊表 Bean。
+     * <p>
+     * 自動合併系統內建 10 組策略（含 {@code WEIGHTED_MODULO}、{@code MOD97_IBAN}、{@code CIDR_MATCH}、
+     * {@code SHANNON_ENTROPY}、{@code LUHN} 等）與宿主專案透過 Spring DI 註冊之任意外掛
+     * {@link PatternValidatorStrategy} Bean（同代碼以外掛優先覆蓋，完全符合 OCP 開閉原則）。
+     *
+     * @param customStrategies 宿主專案或外掛模組額外註冊之驗證器策略清單（可為空）
+     * @return 初始化完成之開放式驗證器註冊表
+     */
+    @Bean
+    public PatternValidatorRegistry patternValidatorRegistry(List<PatternValidatorStrategy> customStrategies) {
+        List<PatternValidatorStrategy> merged = new ArrayList<>(BuiltInPatternValidatorStrategies.all());
+        if (customStrategies != null && !customStrategies.isEmpty()) {
+            merged.addAll(customStrategies);
+        }
+        PatternValidatorRegistry registry = new PatternValidatorRegistry(merged);
+        log.info(
+                "[DLP-PATTERN] Initialized PatternValidatorRegistry: registeredValidators={} (customPlugins={})",
+                registry.listStrategies().size(),
+                customStrategies == null ? 0 : customStrategies.size()
+        );
+        return registry;
     }
 }
