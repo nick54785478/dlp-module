@@ -2,7 +2,7 @@ package com.dlp.infrastructure.adapter;
 
 import com.dlp.application.shared.dto.DetectionFindingGottenResult;
 import com.dlp.infrastructure.engine.masking.DataMaskingEngine;
-import com.dlp.infrastructure.engine.shared.DetectionMatch;
+import com.dlp.infrastructure.engine.detection.model.DetectionMatch;
 import java.util.List;
 import java.util.Objects;
 

@@ -4,7 +4,7 @@ import static org.assertj.core.api.Assertions.assertThat;
 
 import com.dlp.application.shared.vo.SensitivityType;
 import com.dlp.infrastructure.engine.detection.pattern.validator.support.PatternChecksumValidators;
-import com.dlp.infrastructure.engine.shared.DetectionMatch;
+import com.dlp.infrastructure.engine.detection.model.DetectionMatch;
 import java.util.List;
 import java.util.Set;
 import org.junit.jupiter.api.Test;

@@ -90,15 +90,14 @@ flowchart LR
 
 | 層級與套件 | 新增 / 修改元件 | 職責說明 |
 | :--- | :--- | :--- |
-| **`infrastructure/engine/shared/`** | `EdmIndexConfig.java` | 不可變設定模型（`enabled`、`salt`、`expectedInsertions`、`fpp`、`exactConfirmationEnabled`、`matchScore`、`minTokenLength`、`stripSeparators`、`enableCjkNgram`）。 |
-| **`infrastructure/engine/detection/edm/`** | `EdmTokenNormalizer.java` | 統一 NFKC 正規化、去分隔符與 Salted SHA-256 指紋產生器。 |
-| **`infrastructure/engine/detection/edm/`** | `EdmTokenizer.java` | 智慧分詞器，將文本切為具精準半開區間 `[start, end)` 之候選 Token。 |
-| **`infrastructure/engine/detection/edm/`** | `BloomFilterEdmEngine.java` | 核心引擎（`DETECTOR_NAME = "edm-bloom-filter"`）；以 `AtomicReference<EdmSnapshot>` 持有 Guava `BloomFilter` 與選配精準雜湊 `Set`，**僅回傳純 `List<DetectionMatch>`**，支援執行期無鎖熱重建。 |
+| **`infrastructure/engine/detection/edm/`** | `BloomFilterEdmEngine.java` | 核心引擎公開入口（`DETECTOR_NAME = "edm-bloom-filter"`）；以 `AtomicReference<EdmSnapshot>` 持有不可變指紋快照，**僅回傳純 `List<DetectionMatch>`**，支援執行期無鎖熱重建。 |
+| **`infrastructure/engine/detection/edm/model/`** | `EdmIndexSpec.java`、`EdmSnapshot.java`、`TokenCandidate.java` | 不可變設定模型、雙階段查詢快照（Guava `BloomFilter` ＋選配精準 `Set`）與分詞候選區間資料載體。 |
+| **`infrastructure/engine/detection/edm/support/`** | `EdmTokenNormalizer.java`、`EdmTokenizer.java` | 統一 NFKC／分隔符正規化與 Salted SHA-256 指紋工具，以及保留半開區間 `[start, end)` 之三類智慧分詞器。 |
 | **`infrastructure/adapter/`** | `ExactDataMatcherAdapter.java` | `@Component` 實作 `ExactDataMatcherPort`（自動覆蓋 `DlpOptionalPortConfig` No-op 預設實作），呼叫 `BloomFilterEdmEngine.scan(content)` 並複用 `DetectionFindingAssembler.toFindings(...)` 產出零明文 `DetectionFindingGottenResult`。 |
 | **`config/`** | `DlpEdmProperties.java` | 綁定 `dlp.edm.*` 外部化設定，支援載入預先雜湊指紋清單（`prehashedFingerprints`）或本機測試名單（啟動載入時即刻轉為雜湊指紋，不保留明文）。 |
 | **`config/`** | `DlpEngineConfig.java` | 註冊 `BloomFilterEdmEngine` Bean。 |
 
-> **既有編排管線零改動**：[InspectTextCommandService.java](../../src/main/java/com/dlp/application/service/InspectTextCommandService.java#L318-L320) 已預先寫妥 `if (enabledTypes.contains(SensitivityType.EXACT_DATA_MATCH)) { findings.addAll(safeList(exactDataMatcherPort.detect(content))); }`，只要 `ExactDataMatcherAdapter` 註冊為 Bean 即自動併入純文字與檔案掃描雙管線！
+> **既有編排管線零改動**：[InspectionCommandService.java](../../src/main/java/com/dlp/application/service/InspectionCommandService.java#L316-L318) 已預先寫妥 `if (enabledTypes.contains(SensitivityType.EXACT_DATA_MATCH)) { findings.addAll(safeList(exactDataMatcherPort.detect(content))); }`，只要 `ExactDataMatcherAdapter` 註冊為 Bean 即自動併入純文字與檔案掃描雙管線！
 
 ---
 

@@ -1,9 +1,9 @@
 package com.dlp.presentation.assembler;
 
-import com.dlp.application.view.AuditFindingGottenView;
-import com.dlp.application.view.AuditGottenView;
-import com.dlp.application.view.AuditSearchedView;
-import com.dlp.application.view.AuditStatisticsGottenView;
+import com.dlp.application.shared.view.AuditFindingGottenView;
+import com.dlp.application.shared.view.AuditGottenView;
+import com.dlp.application.shared.view.AuditSearchedView;
+import com.dlp.application.shared.view.AuditStatisticsGottenView;
 import com.dlp.presentation.resource.out.AuditFindingRetrievedResource;
 import com.dlp.presentation.resource.out.AuditListedResource;
 import com.dlp.presentation.resource.out.AuditRetrievedResource;

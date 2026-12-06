@@ -2,8 +2,8 @@ package com.dlp.application.assembler;
 
 import com.dlp.application.shared.dto.PolicyGottenResult;
 import com.dlp.application.shared.dto.PolicySearchedResult;
-import com.dlp.application.view.PolicyGottenView;
-import com.dlp.application.view.PolicySearchedView;
+import com.dlp.application.shared.view.PolicyGottenView;
+import com.dlp.application.shared.view.PolicySearchedView;
 import java.util.List;
 import java.util.Objects;
 import org.springframework.stereotype.Component;

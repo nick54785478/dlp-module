@@ -1,7 +1,7 @@
 package com.dlp.application.port.in;
 
 import com.dlp.application.shared.query.GetAuditStatisticsQuery;
-import com.dlp.application.view.AuditStatisticsGottenView;
+import com.dlp.application.shared.view.AuditStatisticsGottenView;
 
 /**
  * 查詢去敏稽核統計摘要之入站埠（Inbound Port / UseCase）。

@@ -1,6 +1,6 @@
 package com.dlp.application.port.in;
 
-import com.dlp.application.view.PatternValidatorSearchedView;
+import com.dlp.application.shared.view.PatternValidatorSearchedView;
 
 /**
  * 查詢目前系統已註冊之 L1 正則驗證器清單入站埠（Inbound Port / UseCase）。

@@ -60,7 +60,7 @@ flowchart LR
           Map<SensitivityType, PolicyRuleOverrideGottenResult> policyOverrides
   );
   ```
-* **`InspectTextCommandService.runLayeredDetection()` 串接**：
+* **`InspectionCommandService.runLayeredDetection()` 串接**：
   * 依 `policy.policyId()` 透過 `PolicyRuleRepositoryPort.findByPolicyId(policy.policyId())` 載入該策略之覆寫規則並轉為 `Map<SensitivityType, PolicyRuleOverrideGottenResult>`，傳入 `patternDetectorPort.detect(content, enabledTypes, overrides)`。
   * *(效能優化)* `PolicyRuleRepositoryAdapter` 可內建以 `policyId` 為鍵的輕量 `ConcurrentHashMap` 快取，於 `save()` / `delete()` 時立即淘汰對應 `policyId` 快取項目，達成掃描期零重複 DB 查詢。
 
@@ -162,7 +162,7 @@ src/main/java/com/dlp/
 │   └── service/
 │       ├── PolicyRuleCommandService.java / QueryService # [新增] 策略覆寫 CQRS 服務
 │       ├── DictionaryKeywordCommandService.java / QueryService # [新增] 敏感詞典 CQRS 服務
-│       └── InspectTextCommandService.java               # [更新] 掃描期載入策略覆寫傳入 L1 PatternDetectorPort
+│       └── InspectionCommandService.java               # [更新] 掃描期載入策略覆寫傳入 L1 PatternDetectorPort
 ├── infrastructure/
 │   ├── persistence/dictionary/{entity, repository}/     # [新增] DictionaryKeywordEntity & JpaRepository
 │   ├── engine/detection/

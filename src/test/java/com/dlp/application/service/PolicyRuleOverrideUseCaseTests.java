@@ -24,7 +24,7 @@ import com.dlp.application.shared.vo.MaskingMode;
 import com.dlp.application.shared.vo.PolicyId;
 import com.dlp.application.shared.vo.RiskThreshold;
 import com.dlp.application.shared.vo.SensitivityType;
-import com.dlp.application.view.PolicyRuleOverrideSearchedView;
+import com.dlp.application.shared.view.PolicyRuleOverrideSearchedView;
 import com.dlp.config.config.DlpDefaultPolicyConfig;
 import com.dlp.config.init.DlpSampleDataInitializer;
 import com.dlp.infrastructure.adapter.PolicyRuleRepositoryAdapter;

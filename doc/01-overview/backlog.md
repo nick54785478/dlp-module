@@ -41,8 +41,8 @@
 
 | 編號 | 項目名稱 | 狀態 | 前置依賴 | 目標價值與交付重點 |
 | :---: | :--- | :---: | :---: | :--- |
-| **P4-14** | **L2 本地 NER 實體辨識（ONNX + DJL）** | `Next` | P3 完成 | 載入本地 GLiNER-ONNX 模型辨識非結構化 `PERSON_NAME`、`ADDRESS`、`ORGANIZATION`，無模型檔時自動回退 No-op，且受 L1 阻斷短路保護。 |
-| **P4-15** | **L2 本地語意風險複檢（Spring AI + Ollama）** | `Planned` | P4-14 | 透過本地 Ollama 小模型（如 Qwen）複檢合約條款、原始碼外洩等純語意風險（承接 L1 + NER 結果作為上下文），具備逾時控制與結構化 JSON 解析驗證。 |
+| **P4-14** | **L2 本地 NER 實體辨識（ONNX + DJL）** | `Done` | P3 完成 | 已實作 JVM 內嵌 `OnnxNerDetectionEngine`、`BioTagDecoder`、`NerLabelConfigLoader`、`NerDetectorAdapter` 與 `DlpL2AiConfig` 條件式裝配（預設關閉、零外部中間件、支援 `FALLBACK_NOOP`/`FAIL_FAST`）。詳見 [l2-local-ai-detection-design.md](../02-architecture/l2-local-ai-detection-design.md) 與 [l2-ner-testing-guide.md](../04-testing/l2-ner-testing-guide.md)。 |
+| **P4-15** | **L2 本地語意風險複檢（Ollama + `dlp.ai.enabled` 總開關）** | `Done` | P4-14 | 已實作 `dlp.ai.enabled` 總旗標、`OllamaSemanticReviewClient`、`SemanticReviewJsonCodec`、`SemanticReviewerAdapter`（防 Prompt Injection、逾時控制、`DEGRADE_SKIP`/`FAIL_CLOSED_BLOCK` 降級）與 Mock Ollama 整合測試。詳見 [l2-local-ai-detection-design.md](../02-architecture/l2-local-ai-detection-design.md) 與 [l2-semantic-testing-guide.md](../04-testing/l2-semantic-testing-guide.md)。 |
 
 ---
 

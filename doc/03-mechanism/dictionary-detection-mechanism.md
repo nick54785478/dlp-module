@@ -151,7 +151,7 @@ dlp:
 ### 詞庫維運檢核清單
 - [ ] **避免註冊過短的泛用詞**：例如避免直接註冊 `"內部"`、`"機密"`、`"秘密"` 等 2 字泛用詞（容易在 `"內部會議"`、`"商業秘密法"` 造成誤報）；應優先註冊完整標記語（如 `"僅供內部使用"`、`"公司機密"`、`"極機密"`）。
 - [ ] **確認策略已勾選 `CUSTOM_KEYWORD`**：詞庫設定完成後，目標業務線所套用的策略必須於 `enabledTypes` 包含 `CUSTOM_KEYWORD`，否則該策略下的掃描不會觸發詞典比對。
-- [ ] **與檔案掃描自動聯動**：由於 `InspectDocumentCommandService` 複用同一套偵測管線，設定於詞庫中的關鍵字也會自動生效於 PDF、Office、純文字與 ZIP 壓縮檔內的文字掃描。
+- [ ] **與檔案掃描自動聯動**：由於 `InspectionCommandService` 統一編排純文字與檔案掃描管線，設定於詞庫中的關鍵字也會自動生效於 PDF、Office、純文字與 ZIP 壓縮檔內的文字掃描。
 
 ---
 
@@ -167,7 +167,7 @@ dlp:
 | 敏感詞典管理 API 與 CQRS 服務 | [DlpDictionaryKeywordController.java](../../src/main/java/com/dlp/presentation/controller/DlpDictionaryKeywordController.java) ｜ [DictionaryKeywordCommandService.java](../../src/main/java/com/dlp/application/service/DictionaryKeywordCommandService.java) | `/api/v1/dlp/dictionary-keywords` 完整 CRUD 與寫入即熱重載 |
 | Aho-Corasick 自動機與無鎖熱重載引擎 | [AhoCorasickDictionaryEngine.java](../../src/main/java/com/dlp/infrastructure/engine/detection/dictionary/AhoCorasickDictionaryEngine.java) | `AtomicReference<DictionarySnapshot>` 支援 `reload()` 原子熱切換 |
 | 適配層協調遮罩引擎與熱重載 | [DictionaryDetectorAdapter.java](../../src/main/java/com/dlp/infrastructure/adapter/DictionaryDetectorAdapter.java) ｜ [DictionaryKeywordReloaderAdapter.java](../../src/main/java/com/dlp/infrastructure/adapter/DictionaryKeywordReloaderAdapter.java) | 統一組裝零明文證據與觸發背景重建自動機 |
-| 掃描管線中依 `CUSTOM_KEYWORD` 開關觸發 | [InspectTextCommandService.java](../../src/main/java/com/dlp/application/service/InspectTextCommandService.java) | 策略勾選 `CUSTOM_KEYWORD` 時併入 L1 掃描匯流 |
+| 掃描管線中依 `CUSTOM_KEYWORD` 開關觸發 | [InspectionCommandService.java](../../src/main/java/com/dlp/application/service/InspectionCommandService.java) | 策略勾選 `CUSTOM_KEYWORD` 時併入 L1 掃描匯流 |
 | 引擎單元與資料庫熱重載整合測試 | [AhoCorasickDictionaryEngineTests.java](../../src/test/java/com/dlp/infrastructure/engine/detection/dictionary/AhoCorasickDictionaryEngineTests.java) ｜ [DictionaryKeywordUseCaseTests.java](../../src/test/java/com/dlp/application/service/DictionaryKeywordUseCaseTests.java) | 驗證中英文、最長重疊匹配、熱重載與內建詞刪除保護 |
 
 ### 6.2 核心引擎與適配層解耦實作片段

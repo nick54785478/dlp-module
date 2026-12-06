@@ -19,7 +19,8 @@ doc/
 │   ├── exact-data-match-design.md                   # P2-9 L1 企業精準名單比對（Guava BloomFilter + Salted SHA-256）設計書
 │   ├── external-kms-delegation-design.md            # P2-10 外部 KMS／加密委派整合（ExternalDataProtectorPort）設計書
 │   ├── custom-pattern-rule-design.md                # P3-11 可自訂正則規則庫（PatternRuleEntity + PatternValidatorStrategy）設計書
-│   └── policy-override-and-dictionary-db-design.md  # P3-12 策略級規則覆寫與敏感詞典資料庫化（DictionaryKeywordEntity）設計書
+│   ├── policy-override-and-dictionary-db-design.md  # P3-12 策略級規則覆寫與敏感詞典資料庫化（DictionaryKeywordEntity）設計書
+│   └── l2-local-ai-detection-design.md              # P4-14/P4-15 L2 本地 AI 進階辨識層（ONNX NER + Ollama 語意複檢）設計書
 ├── 03-mechanism/                                    # 03. 業務偵測、計分與處置維護手冊
 │   ├── text-inspection-mechanism-maintenance.md     # 純文字掃描、計分與處置機制總覽
 │   ├── dictionary-detection-mechanism.md            # P1-6 L1 敏感詞典（Aho-Corasick）運作模式手冊
@@ -36,6 +37,8 @@ doc/
     ├── edm-testing-guide.md                         # P2-9 企業精準名單比對（EDM）環境變數與專項測試指南
     ├── policy-override-and-dictionary-db-testing-guide.md # P3-12 策略級規則覆寫與敏感詞典資料庫熱重載測試指南
     ├── audit-query-testing-guide.md                 # P3-13 去敏稽核紀錄檢索與多維度統計 API 測試指南
+    ├── l2-ner-testing-guide.md                      # P4-14 L2 本地 ONNX NER（JVM 內嵌推論零中間件）測試指南
+    ├── l2-semantic-testing-guide.md                 # P4-15 L2 本地 Ollama 語意複檢與外部 AI 總開關測試指南
     └── templates/                                   # 11 份檔案 DLP 測試範本（TXT/CSV/HTML/ZIP/PDF/假副檔名/ZIP Bomb）
 ```
 
@@ -61,6 +64,7 @@ doc/
 | [external-kms-delegation-design.md](./02-architecture/external-kms-delegation-design.md) | **P2-10 設計規格書**：外部 KMS／加密委派整合（零金鑰託管邊界、批次 REST 契約、區間合併回填、逾時重試與 `FAIL_CLOSED`／`FALLBACK_MASK` 失敗策略）。 |
 | [custom-pattern-rule-design.md](./02-architecture/custom-pattern-rule-design.md) | **P3-11 設計規格書**：可自訂正則規則庫與開放式驗證器（`PatternRuleEntity`、`validator_config` JSON、`PatternValidatorStrategy` 參數化引擎／外掛擴充、12 條預載 Default、RE2/J 預檢與無鎖熱重載）。 |
 | [policy-override-and-dictionary-db-design.md](./02-architecture/policy-override-and-dictionary-db-design.md) | **P3-12 設計規格書**：策略級規則覆寫生效（`PolicyRuleEntity` 接入管線 + Upsert API）與敏感詞典資料庫化（`DictionaryKeywordEntity` + `AtomicReference` 無鎖 `Trie` 熱重載）。 |
+| [l2-local-ai-detection-design.md](./02-architecture/l2-local-ai-detection-design.md) | **P4-14 / P4-15 設計規格書**：L2 本地端 AI 進階辨識層（JVM 內嵌 ONNX Runtime + DJL Tokenizers 零中間件 NER、本機 Ollama 結構化語意複檢、防 Prompt Injection 與失敗降級策略）。 |
 
 ### 03. 業務偵測、計分與處置維護手冊（`03-mechanism/`）
 
@@ -86,6 +90,8 @@ doc/
 | [edm-testing-guide.md](./04-testing/edm-testing-guide.md) | **EDM 精準名單專項測試**：涵蓋 `DLP_EDM_*` 環境變數啟動、預先雜湊指紋零明文模式、防全形／大小寫／分隔符繞過、跨引擎升級阻斷、CSV 聯動與 H2 稽核 SQL。 |
 | [policy-override-and-dictionary-db-testing-guide.md](./04-testing/policy-override-and-dictionary-db-testing-guide.md) | **P3-12 策略覆寫與詞典熱重載專項測試**：涵蓋策略級三段評分覆寫、關鍵字空／非空語意、單項停用與還原、敏感詞典 DB 持久化與 `AtomicReference` 無鎖熱重載、PowerShell 一鍵腳本與 H2 驗證 SQL。 |
 | [audit-query-testing-guide.md](./04-testing/audit-query-testing-guide.md) | **P3-13 去敏稽核查詢與統計專項測試**：涵蓋多條件分頁檢索、單筆事件與去敏明細查詢、多維度風險統計摘要、嚴格零明文驗證與 PowerShell 一鍵驗收腳本。 |
+| [l2-ner-testing-guide.md](./04-testing/l2-ner-testing-guide.md) | **P4-14 L2 本地 ONNX NER 專項測試**：涵蓋零中間件 JVM 內嵌啟動、離線模型匯出指引、`FALLBACK_NOOP`/`FAIL_FAST` 降級驗證、L1 短路保護與自動化回歸指令。 |
+| [l2-semantic-testing-guide.md](./04-testing/l2-semantic-testing-guide.md) | **P4-15 L2 本地 Ollama 語意複檢與 AI 總開關測試**：涵蓋 `dlp.ai.enabled` 雙層開關保護、Docker Compose Ollama 啟動、商業合約語意攔截、防注入隔離、`DEGRADE_SKIP`/`FAIL_CLOSED_BLOCK` 降級與 Mock 伺服器自動化測試。 |
 | [templates/README.md](./04-testing/templates/README.md) | **檔案 DLP 測試範本集**：收錄 11 份可直接上傳測試的範本檔（TXT、CSV、HTML、PDF、ZIP、假副檔名、深層巢狀與無害模擬 ZIP Bomb）與預期結果對照。 |
 
 ---

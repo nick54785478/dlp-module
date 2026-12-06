@@ -1,7 +1,7 @@
 package com.dlp.application.port.in;
 
 import com.dlp.application.shared.query.ListAuditQuery;
-import com.dlp.application.view.AuditSearchedView;
+import com.dlp.application.shared.view.AuditSearchedView;
 
 /**
  * 分頁與多條件檢索去敏稽核紀錄之入站埠（Inbound Port / UseCase）。

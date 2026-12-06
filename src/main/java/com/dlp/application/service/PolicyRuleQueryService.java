@@ -7,7 +7,7 @@ import com.dlp.application.port.out.PolicyRuleRepositoryPort;
 import com.dlp.application.shared.dto.PolicyRuleOverrideGottenResult;
 import com.dlp.application.shared.exception.PolicyNotFoundException;
 import com.dlp.application.shared.query.ListPolicyRuleQuery;
-import com.dlp.application.view.PolicyRuleOverrideSearchedView;
+import com.dlp.application.shared.view.PolicyRuleOverrideSearchedView;
 import java.util.List;
 import java.util.Objects;
 import org.springframework.stereotype.Service;

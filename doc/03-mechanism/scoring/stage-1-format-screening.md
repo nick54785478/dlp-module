@@ -55,7 +55,7 @@
 
 | 職責 | 原始碼檔案 | 行號範圍 |
 | :--- | :--- | :---: |
-| 單條規則與三段分數規格定義 | [PatternRuleSpec.java](../../../src/main/java/com/dlp/infrastructure/engine/shared/PatternRuleSpec.java) | `L23-L32` |
+| 單條規則與三段分數規格定義 | [PatternRuleSpec.java](../../../src/main/java/com/dlp/infrastructure/engine/detection/pattern/model/PatternRuleSpec.java) | `L23-L32` |
 | 依 `enabledTypes` 查表與 RE2/J 線性初篩迴圈 | [Re2jPatternDetectionEngine.java](../../../src/main/java/com/dlp/infrastructure/engine/detection/pattern/Re2jPatternDetectionEngine.java) | `L84-L106` |
 | 12 類內建格式規則預編譯註冊表 | [Re2jPatternDetectionEngine.java](../../../src/main/java/com/dlp/infrastructure/engine/detection/pattern/Re2jPatternDetectionEngine.java) | `L200-L336` |
 

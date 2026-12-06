@@ -1,0 +1,149 @@
+# ==============================================================================
+# dlp-module 本地端 L2 AI 中間件與全容器化環境編排（Docker Compose）
+# ==============================================================================
+# 常用指令（於專案根目錄執行）：
+#   1. 僅啟動 Ollama 中間件（供本機 IDE / mvnw spring-boot:run 連線）：
+#        docker compose -f docker-compose/docker-compose.yml up -d ollama
+#   2. 一次拉取本地語意複檢模型（預設 qwen2.5:3b）：
+#        docker compose -f docker-compose/docker-compose.yml --profile pull-model run --rm ollama-init
+#   3. 免裝本機 Python 一鍵匯出 P4-14 繁中 NER ONNX 模型至 ./models/ner/：
+#        docker compose -f docker-compose/docker-compose.yml --profile export-ner run --rm ner-model-exporter
+#   4. 全容器化啟動（dlp-module + ollama）：
+#        docker compose -f docker-compose/docker-compose.yml --profile app up -d --build
+# ==============================================================================
+
+name: dlp-local-ai
+
+services:
+  # ----------------------------------------------------------------------------
+  # 1. P4-15 L2 本地語意複檢中間件：Ollama 推論服務
+  # ----------------------------------------------------------------------------
+  ollama:
+    image: ollama/ollama:latest
+    container_name: dlp-ollama
+    restart: unless-stopped
+    ports:
+      - "${OLLAMA_PORT:-11434}:11434"
+    volumes:
+      - ollama-data:/root/.ollama
+    environment:
+      # 模型閒置多久後自記憶體卸載（例如 10m / 30m / -1 常駐）
+      OLLAMA_KEEP_ALIVE: "${OLLAMA_KEEP_ALIVE:-10m}"
+    healthcheck:
+      test: ["CMD", "ollama", "list"]
+      interval: 10s
+      timeout: 5s
+      retries: 10
+      start_period: 10s
+    # 若本機具備 NVIDIA GPU 並已安裝 NVIDIA Container Toolkit，可取消下方註解開啟 GPU 加速：
+    # deploy:
+    #   resources:
+    #     reservations:
+    #       devices:
+    #         - driver: nvidia
+    #           count: all
+    #           capabilities: [gpu]
+
+  # ----------------------------------------------------------------------------
+  # 2. 一次性工具容器（Profile: pull-model）：預先拉取本地 LLM 模型至 ollama-data Volume
+  # ----------------------------------------------------------------------------
+  ollama-init:
+    image: ollama/ollama:latest
+    container_name: dlp-ollama-init
+    profiles: ["pull-model"]
+    depends_on:
+      ollama:
+        condition: service_healthy
+    environment:
+      OLLAMA_HOST: "http://ollama:11434"
+      OLLAMA_MODEL: "${OLLAMA_MODEL:-qwen2.5:3b}"
+    entrypoint: ["/bin/sh", "-c"]
+    command:
+      - |
+        echo "[DLP-OLLAMA-INIT] Pulling model: $${OLLAMA_MODEL} ..."
+        ollama pull "$${OLLAMA_MODEL}"
+        echo "[DLP-OLLAMA-INIT] Completed. Currently installed models:"
+        ollama list
+
+  # ----------------------------------------------------------------------------
+  # 3. 一次性工具容器（Profile: export-ner）：免裝本機 Python，將 HuggingFace NER 模型匯出為 ONNX
+  #    產出檔案：../models/ner/model.onnx、tokenizer.json、config.json
+  # ----------------------------------------------------------------------------
+  ner-model-exporter:
+    image: python:3.11-slim
+    container_name: dlp-ner-model-exporter
+    profiles: ["export-ner"]
+    volumes:
+      - "${DLP_MODELS_DIR:-../models}/ner:/output"
+      - hf-cache:/root/.cache/huggingface
+    environment:
+      NER_HF_MODEL: "${NER_HF_MODEL:-ckiplab/bert-base-chinese-ner}"
+    entrypoint: ["/bin/sh", "-c"]
+    command:
+      - |
+        set -e
+        echo "[DLP-NER-EXPORT] Installing optimum[onnxruntime] & transformers..."
+        pip install --no-cache-dir --quiet "optimum[onnxruntime]" transformers
+        echo "[DLP-NER-EXPORT] Exporting $${NER_HF_MODEL} -> /output ..."
+        optimum-cli export onnx --model "$${NER_HF_MODEL}" --task token-classification /output
+        echo "[DLP-NER-EXPORT] Export completed! Generated files:"
+        ls -lh /output
+
+  # ----------------------------------------------------------------------------
+  # 4. DLP 技術模組主服務（Profile: app）：容器化執行 Spring Boot 4.1 應用
+  # ----------------------------------------------------------------------------
+  dlp-module:
+    build:
+      context: "${DLP_PROJECT_DIR:-..}"
+      dockerfile: Dockerfile
+    container_name: dlp-module
+    profiles: ["app"]
+    restart: unless-stopped
+    depends_on:
+      ollama:
+        condition: service_healthy
+    ports:
+      - "${DLP_PORT:-8080}:8080"
+    volumes:
+      # 唯讀掛載本機匯出的 ONNX NER 模型目錄
+      - "${DLP_MODELS_DIR:-../models}:/app/models:ro"
+    environment:
+      # Spring AI Ollama 連線位址（容器內網路指向 ollama 服務）
+      SPRING_AI_OLLAMA_BASE_URL: "http://ollama:11434"
+      SPRING_AI_OLLAMA_INIT_PULL_MODEL_STRATEGY: "never"
+
+      # L2 外部／本地 AI 總開關（false 時強制停用全部 AI 元件，須改為 true 才會啟用下方 NER／語意複檢）
+      DLP_AI_ENABLED: "${DLP_AI_ENABLED:-false}"
+
+      # P4-14 L2 本地 ONNX NER 設定（須同時滿足 DLP_AI_ENABLED=true 與 DLP_NER_ENABLED=true）
+      DLP_NER_ENABLED: "${DLP_NER_ENABLED:-false}"
+      DLP_NER_MODEL_PATH: "/app/models/ner/model.onnx"
+      DLP_NER_TOKENIZER_PATH: "/app/models/ner/tokenizer.json"
+      DLP_NER_LABELS_PATH: "/app/models/ner/config.json"
+      DLP_NER_MIN_CONFIDENCE: "${DLP_NER_MIN_CONFIDENCE:-0.70}"
+      DLP_NER_THREADS: "${DLP_NER_THREADS:-2}"
+      DLP_NER_MISSING_MODEL_BEHAVIOR: "${DLP_NER_MISSING_MODEL_BEHAVIOR:-FALLBACK_NOOP}"
+
+      # P4-15 L2 本地語意複檢設定（須同時滿足 DLP_AI_ENABLED=true 與 DLP_SEMANTIC_ENABLED=true）
+      DLP_SEMANTIC_ENABLED: "${DLP_SEMANTIC_ENABLED:-false}"
+      DLP_SEMANTIC_BASE_URL: "http://ollama:11434"
+      DLP_SEMANTIC_MODEL: "${OLLAMA_MODEL:-qwen2.5:3b}"
+      DLP_SEMANTIC_TIMEOUT_MS: "${DLP_SEMANTIC_TIMEOUT_MS:-30000}"
+      DLP_SEMANTIC_MIN_CONFIDENCE: "${DLP_SEMANTIC_MIN_CONFIDENCE:-0.75}"
+      DLP_SEMANTIC_FAILURE_STRATEGY: "${DLP_SEMANTIC_FAILURE_STRATEGY:-DEGRADE_SKIP}"
+
+      # L1 EDM 精準名單設定（可透過 .env 覆寫正式環境雜湊鹽與預先雜湊指紋）
+      DLP_EDM_ENABLED: "${DLP_EDM_ENABLED:-true}"
+      DLP_EDM_SALT: "${DLP_EDM_SALT:-dev-local-edm-salt-change-in-prod}"
+    healthcheck:
+      test: ["CMD", "curl", "-fsS", "http://localhost:8080/actuator/health"]
+      interval: 15s
+      timeout: 5s
+      retries: 5
+      start_period: 25s
+
+volumes:
+  # 持久化 Ollama 下載之本地模型權重，重建容器免重載
+  ollama-data:
+  # 快取 HuggingFace 模型下載檔，加速重複匯出 ONNX
+  hf-cache:

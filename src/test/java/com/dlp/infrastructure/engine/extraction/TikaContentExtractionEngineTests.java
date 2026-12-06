@@ -6,7 +6,7 @@ import static org.assertj.core.api.Assertions.assertThatThrownBy;
 import com.dlp.application.shared.dto.ExtractedContentGottenResult;
 import com.dlp.application.shared.exception.DocumentExtractionException;
 import com.dlp.application.shared.exception.DocumentExtractionException.Reason;
-import com.dlp.infrastructure.engine.shared.ExtractionSecurityLimits;
+import com.dlp.infrastructure.engine.extraction.model.ExtractionSecurityLimits;
 import java.io.ByteArrayOutputStream;
 import java.io.IOException;
 import java.nio.charset.StandardCharsets;

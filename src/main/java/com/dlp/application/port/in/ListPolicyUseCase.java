@@ -1,7 +1,7 @@
 package com.dlp.application.port.in;
 
 import com.dlp.application.shared.query.ListPolicyQuery;
-import com.dlp.application.view.PolicySearchedView;
+import com.dlp.application.shared.view.PolicySearchedView;
 
 /**
  * 檢索 DLP 防護策略清單入站埠（Inbound Port / Use Case）。

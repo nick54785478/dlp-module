@@ -1,7 +1,7 @@
 package com.dlp.application.port.in;
 
 import com.dlp.application.shared.query.ListDictionaryKeywordQuery;
-import com.dlp.application.view.DictionaryKeywordSearchedView;
+import com.dlp.application.shared.view.DictionaryKeywordSearchedView;
 
 /**
  * 依複合條件檢索敏感詞典清單之入站埠（Inbound Port / UseCase）。

@@ -1,0 +1,24 @@
+# ==============================================================================
+# DLP 本機 L2 AI 測試專用組態（Spring Profile: ai）
+# ==============================================================================
+# 使用方式（免修改 application.yml、不影響既有純 L1 自動化測試）：
+#   - PowerShell：.\mvnw.cmd spring-boot:run "-Dspring-boot.run.profiles=ai"
+#   - IntelliJ IDEA：Run/Debug Configuration -> Active profiles 填入 ai
+# ==============================================================================
+
+dlp:
+  ai:
+    # 開啟外部／本地 AI 總開關
+    enabled: ${DLP_AI_ENABLED:true}
+
+  semantic:
+    # 開啟 P4-15 本地 Ollama 語意風險複檢（請先透過 docker compose up -d 啟動本機 Ollama）
+    enabled: ${DLP_SEMANTIC_ENABLED:true}
+    base-url: ${DLP_SEMANTIC_BASE_URL:http://localhost:11434}
+    model: ${DLP_SEMANTIC_MODEL:qwen2.5:3b}
+    timeout-ms: ${DLP_SEMANTIC_TIMEOUT_MS:30000}
+
+  ner:
+    # P4-14 ONNX NER 預設維持關閉（若已透過 export-ner 產出 ./models/ner/* 可改為 true 一併啟用）
+    enabled: ${DLP_NER_ENABLED:false}
+    labels-path: ${DLP_NER_LABELS_PATH:./models/ner/config.json}

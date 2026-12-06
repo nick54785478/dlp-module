@@ -3,7 +3,7 @@ package com.dlp.infrastructure.adapter;
 import com.dlp.application.port.out.DictionaryKeywordReloaderPort;
 import com.dlp.application.shared.dto.DictionaryKeywordGottenResult;
 import com.dlp.infrastructure.engine.detection.dictionary.AhoCorasickDictionaryEngine;
-import com.dlp.infrastructure.engine.shared.DictionaryKeywordSpec;
+import com.dlp.infrastructure.engine.detection.dictionary.model.DictionaryKeywordSpec;
 import java.util.List;
 import java.util.Objects;
 import org.springframework.stereotype.Component;

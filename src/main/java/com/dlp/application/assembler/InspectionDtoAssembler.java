@@ -8,7 +8,7 @@ import com.dlp.application.shared.vo.DispositionAction;
 import com.dlp.application.shared.vo.InspectionId;
 import com.dlp.application.shared.vo.PolicyId;
 import com.dlp.application.shared.vo.SensitivityType;
-import com.dlp.application.view.InspectionGottenView;
+import com.dlp.application.shared.view.InspectionGottenView;
 import java.time.Instant;
 import java.util.LinkedHashSet;
 import java.util.List;

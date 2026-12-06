@@ -5,7 +5,7 @@ import com.dlp.application.shared.dto.PatternRuleGottenResult;
 import com.dlp.application.shared.dto.PatternValidatorGottenResult;
 import com.dlp.infrastructure.engine.detection.pattern.Re2jPatternDetectionEngine;
 import com.dlp.infrastructure.engine.detection.pattern.validator.PatternValidatorRegistry;
-import com.dlp.infrastructure.engine.shared.PatternRuleSpec;
+import com.dlp.infrastructure.engine.detection.pattern.model.PatternRuleSpec;
 import java.util.ArrayList;
 import java.util.List;
 import java.util.Map;

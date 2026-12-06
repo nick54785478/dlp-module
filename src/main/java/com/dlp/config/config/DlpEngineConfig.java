@@ -10,9 +10,9 @@ import com.dlp.infrastructure.engine.detection.pattern.validator.BuiltInPatternV
 import com.dlp.infrastructure.engine.detection.pattern.validator.PatternValidatorRegistry;
 import com.dlp.infrastructure.engine.detection.pattern.validator.PatternValidatorStrategy;
 import com.dlp.infrastructure.engine.extraction.TikaContentExtractionEngine;
-import com.dlp.infrastructure.engine.shared.DictionaryKeywordSpec;
-import com.dlp.infrastructure.engine.shared.EdmIndexConfig;
-import com.dlp.infrastructure.engine.shared.ExtractionSecurityLimits;
+import com.dlp.infrastructure.engine.detection.dictionary.model.DictionaryKeywordSpec;
+import com.dlp.infrastructure.engine.detection.edm.model.EdmIndexSpec;
+import com.dlp.infrastructure.engine.extraction.model.ExtractionSecurityLimits;
 import java.util.ArrayList;
 import java.util.List;
 import java.util.Map;
@@ -93,7 +93,7 @@ public class DlpEngineConfig {
      */
     @Bean
     public BloomFilterEdmEngine bloomFilterEdmEngine(DlpEdmProperties properties) {
-        EdmIndexConfig config = new EdmIndexConfig(
+        EdmIndexSpec config = new EdmIndexSpec(
                 properties.isEnabled(),
                 properties.getSalt(),
                 properties.getExpectedInsertions(),

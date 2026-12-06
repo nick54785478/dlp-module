@@ -1,7 +1,7 @@
 package com.dlp.application.port.in;
 
 import com.dlp.application.shared.query.GetPatternRuleQuery;
-import com.dlp.application.view.PatternRuleGottenView;
+import com.dlp.application.shared.view.PatternRuleGottenView;
 
 /**
  * 查詢單筆 L1 正則偵測規則入站埠（Inbound Port / UseCase）。

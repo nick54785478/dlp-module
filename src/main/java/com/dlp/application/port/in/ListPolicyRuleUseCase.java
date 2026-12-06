@@ -2,7 +2,7 @@ package com.dlp.application.port.in;
 
 import com.dlp.application.shared.exception.PolicyNotFoundException;
 import com.dlp.application.shared.query.ListPolicyRuleQuery;
-import com.dlp.application.view.PolicyRuleOverrideSearchedView;
+import com.dlp.application.shared.view.PolicyRuleOverrideSearchedView;
 
 /**
  * 查詢指定防護策略下所有規則覆寫設定入站埠（Inbound Port / UseCase）。

@@ -12,13 +12,14 @@ import com.dlp.application.shared.exception.AuditNotFoundException;
 import com.dlp.application.shared.query.GetAuditQuery;
 import com.dlp.application.shared.query.GetAuditStatisticsQuery;
 import com.dlp.application.shared.query.ListAuditQuery;
-import com.dlp.application.view.AuditGottenView;
-import com.dlp.application.view.AuditSearchedView;
-import com.dlp.application.view.AuditStatisticsGottenView;
-import java.time.Instant;
-import java.util.Objects;
+import com.dlp.application.shared.view.AuditGottenView;
+import com.dlp.application.shared.view.AuditSearchedView;
+import com.dlp.application.shared.view.AuditStatisticsGottenView;
 import org.springframework.stereotype.Service;
 import org.springframework.transaction.annotation.Transactional;
+
+import java.time.Instant;
+import java.util.Objects;
 
 /**
  * 去敏稽核紀錄檢索與統計讀取端應用服務（CQRS QueryService）。
@@ -34,10 +35,14 @@ import org.springframework.transaction.annotation.Transactional;
 @Transactional(readOnly = true)
 public class AuditQueryService implements ListAuditUseCase, GetAuditUseCase, GetAuditStatisticsUseCase {
 
-    /** 預設每頁筆數 */
+    /**
+     * 預設每頁筆數
+     */
     public static final int DEFAULT_PAGE_SIZE = 20;
 
-    /** 單頁最大允許筆數（避免單次查詢載入過多資料） */
+    /**
+     * 單頁最大允許筆數（避免單次查詢載入過多資料）
+     */
     public static final int MAX_PAGE_SIZE = 100;
 
     private final AuditRepositoryPort auditRepositoryPort;
@@ -50,13 +55,13 @@ public class AuditQueryService implements ListAuditUseCase, GetAuditUseCase, Get
      * @param auditDtoAssembler   去敏稽核資料組裝器
      */
     public AuditQueryService(
-            AuditRepositoryPort auditRepositoryPort,
-            AuditDtoAssembler auditDtoAssembler
+        AuditRepositoryPort auditRepositoryPort,
+        AuditDtoAssembler auditDtoAssembler
     ) {
         this.auditRepositoryPort = Objects.requireNonNull(
-                auditRepositoryPort, "auditRepositoryPort must not be null");
+            auditRepositoryPort, "auditRepositoryPort must not be null");
         this.auditDtoAssembler = Objects.requireNonNull(
-                auditDtoAssembler, "auditDtoAssembler must not be null");
+            auditDtoAssembler, "auditDtoAssembler must not be null");
     }
 
     /**
@@ -69,8 +74,8 @@ public class AuditQueryService implements ListAuditUseCase, GetAuditUseCase, Get
     @Override
     public AuditSearchedView execute(ListAuditQuery query) {
         ListAuditQuery effective = query == null
-                ? new ListAuditQuery(null, null, null, null, null, null, null, 0, DEFAULT_PAGE_SIZE)
-                : query;
+            ? new ListAuditQuery(null, null, null, null, null, null, null, 0, DEFAULT_PAGE_SIZE)
+            : query;
         validatePagination(effective.page(), effective.size());
         validateTimeRange(effective.from(), effective.to());
 
@@ -90,8 +95,8 @@ public class AuditQueryService implements ListAuditUseCase, GetAuditUseCase, Get
         Objects.requireNonNull(query, "query must not be null");
         Objects.requireNonNull(query.inspectionId(), "inspectionId must not be null");
         AuditGottenResult found = auditRepositoryPort.findByIdWithFindings(query.inspectionId())
-                .orElseThrow(() -> new AuditNotFoundException(
-                        "Inspection audit record not found: " + query.inspectionId().value()));
+            .orElseThrow(() -> new AuditNotFoundException(
+                "Inspection audit record not found: " + query.inspectionId().value()));
         return auditDtoAssembler.toView(found);
     }
 
@@ -105,8 +110,8 @@ public class AuditQueryService implements ListAuditUseCase, GetAuditUseCase, Get
     @Override
     public AuditStatisticsGottenView execute(GetAuditStatisticsQuery query) {
         GetAuditStatisticsQuery effective = query == null
-                ? new GetAuditStatisticsQuery(null, null, null, null)
-                : query;
+            ? new GetAuditStatisticsQuery(null, null, null, null)
+            : query;
         validateTimeRange(effective.from(), effective.to());
 
         AuditStatisticsGottenResult statistics = auditRepositoryPort.summarize(effective);

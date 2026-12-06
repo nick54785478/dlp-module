@@ -6,6 +6,7 @@ import com.dlp.application.port.out.ExternalDataProtectorPort;
 import com.dlp.application.port.out.NerDetectorPort;
 import com.dlp.application.port.out.SemanticReviewerPort;
 import java.util.List;
+import org.springframework.boot.autoconfigure.condition.ConditionalOnExpression;
 import org.springframework.boot.autoconfigure.condition.ConditionalOnMissingBean;
 import org.springframework.context.annotation.Bean;
 import org.springframework.context.annotation.Configuration;
@@ -44,22 +45,26 @@ public class DlpOptionalPortConfig {
     }
 
     /**
-     * 預設本地 NER 偵測 No-op 適配器（待 P3-11 ONNX + GLiNER 適配器覆蓋）。
+     * 預設本地 NER 偵測 No-op 適配器（須同時設定 {@code dlp.ai.enabled=true} 與 {@code dlp.ner.enabled=true}
+     * 才由 {@code DlpL2AiConfig} 註冊之 {@code NerDetectorAdapter} 接手；採互斥條件確保不受掃描順序影響）。
      *
      * @return 回傳空清單之預設 NER 偵測埠
      */
     @Bean
+    @ConditionalOnExpression("not ('${dlp.ai.enabled:false}' == 'true' and '${dlp.ner.enabled:false}' == 'true')")
     @ConditionalOnMissingBean(NerDetectorPort.class)
     public NerDetectorPort defaultNerDetectorPort() {
         return (content, enabledTypes) -> List.of();
     }
 
     /**
-     * 預設本地語意複檢 No-op 適配器（待 P3-12 Spring AI + Ollama 適配器覆蓋）。
+     * 預設本地語意複檢 No-op 適配器（須同時設定 {@code dlp.ai.enabled=true} 與 {@code dlp.semantic.enabled=true}
+     * 才由 {@code DlpL2AiConfig} 註冊之 {@code SemanticReviewerAdapter} 接手；採互斥條件確保不受掃描順序影響）。
      *
      * @return 回傳空清單之預設語意複檢埠
      */
     @Bean
+    @ConditionalOnExpression("not ('${dlp.ai.enabled:false}' == 'true' and '${dlp.semantic.enabled:false}' == 'true')")
     @ConditionalOnMissingBean(SemanticReviewerPort.class)
     public SemanticReviewerPort defaultSemanticReviewerPort() {
         return (content, preliminaryFindings) -> List.of();

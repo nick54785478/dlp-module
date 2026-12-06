@@ -3,8 +3,8 @@ package com.dlp.infrastructure.engine.detection.dictionary;
 import static org.assertj.core.api.Assertions.assertThat;
 
 import com.dlp.application.shared.vo.SensitivityType;
-import com.dlp.infrastructure.engine.shared.DetectionMatch;
-import com.dlp.infrastructure.engine.shared.DictionaryKeywordSpec;
+import com.dlp.infrastructure.engine.detection.dictionary.model.DictionaryKeywordSpec;
+import com.dlp.infrastructure.engine.detection.model.DetectionMatch;
 import java.util.List;
 import org.junit.jupiter.api.Test;
 

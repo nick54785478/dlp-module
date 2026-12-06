@@ -27,7 +27,7 @@
 ```mermaid
 sequenceDiagram
     autonumber
-    participant SVC as InspectTextCommandService<br/>(Application Layer)
+    participant SVC as InspectionCommandService<br/>(Application Layer)
     participant ADP as ExternalDataProtectorAdapter<br/>(Outbound Adapter)
     participant KMS as ExternalKmsClient<br/>(HttpExternalKmsClient)
     participant EXT as 外部 KMS / Tokenization Gateway
@@ -271,7 +271,7 @@ dlp:
 開始實作 P2-10 程式碼前，請確認以下兩項細節：
 1. **`FAIL_CLOSED` 失敗時是否補記稽核紀錄？**
    * **選項 A（建議）**：`ExternalProtectionException` 直接由 `applyDisposition` 拋出（HTTP `502/503/504`），不寫入正常 `DELEGATE_ENCRYPT` 成功稽核，避免稽核表誤以為該次加密已成功完成；異常由應用日誌／APM 告警追蹤。
-   * **選項 B**：在 `InspectTextCommandService` 捕獲 `ExternalProtectionException` 時，先補寫一筆 `BLOCK` 稽核紀錄再重新拋出（或直接回傳 `BLOCK`）。
+   * **選項 B**：在 `InspectionCommandService` 捕獲 `ExternalProtectionException` 時，先補寫一筆 `BLOCK` 稽核紀錄再重新拋出（或直接回傳 `BLOCK`）。
 2. **P2-10 首波 Provider 範圍**：
    * **選項 A（建議）**：先落地通用 **`HTTP_GENERIC`**（Batch JSON REST API，相容自建企業 KMS／API Gateway）並預留 `ExternalKmsClient` 介面。
    * **選項 B**：同步在 P2-10 一併實作 **`VAULT_TRANSIT`**（HashiCorp Vault Transit Secrets Engine）客戶端。

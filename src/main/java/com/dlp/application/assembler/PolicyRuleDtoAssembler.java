@@ -2,8 +2,8 @@ package com.dlp.application.assembler;
 
 import com.dlp.application.shared.dto.PolicyRuleOverrideGottenResult;
 import com.dlp.application.shared.vo.PolicyId;
-import com.dlp.application.view.PolicyRuleOverrideGottenView;
-import com.dlp.application.view.PolicyRuleOverrideSearchedView;
+import com.dlp.application.shared.view.PolicyRuleOverrideGottenView;
+import com.dlp.application.shared.view.PolicyRuleOverrideSearchedView;
 import java.util.List;
 import java.util.Objects;
 import org.springframework.stereotype.Component;

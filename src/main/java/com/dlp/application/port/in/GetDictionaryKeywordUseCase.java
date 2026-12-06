@@ -2,7 +2,7 @@ package com.dlp.application.port.in;
 
 import com.dlp.application.shared.exception.DictionaryKeywordNotFoundException;
 import com.dlp.application.shared.query.GetDictionaryKeywordQuery;
-import com.dlp.application.view.DictionaryKeywordGottenView;
+import com.dlp.application.shared.view.DictionaryKeywordGottenView;
 
 /**
  * 查詢單筆敏感詞彙明細之入站埠（Inbound Port / UseCase）。

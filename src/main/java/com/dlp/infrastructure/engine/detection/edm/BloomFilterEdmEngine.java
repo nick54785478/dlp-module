@@ -3,9 +3,12 @@ package com.dlp.infrastructure.engine.detection.edm;
 import com.dlp.application.shared.vo.ConfidenceScore;
 import com.dlp.application.shared.vo.SensitivityType;
 import com.dlp.application.shared.vo.TextSpan;
-import com.dlp.infrastructure.engine.detection.edm.EdmTokenizer.TokenCandidate;
-import com.dlp.infrastructure.engine.shared.DetectionMatch;
-import com.dlp.infrastructure.engine.shared.EdmIndexConfig;
+import com.dlp.infrastructure.engine.detection.edm.model.EdmIndexSpec;
+import com.dlp.infrastructure.engine.detection.edm.model.EdmSnapshot;
+import com.dlp.infrastructure.engine.detection.edm.model.TokenCandidate;
+import com.dlp.infrastructure.engine.detection.edm.support.EdmTokenNormalizer;
+import com.dlp.infrastructure.engine.detection.edm.support.EdmTokenizer;
+import com.dlp.infrastructure.engine.detection.model.DetectionMatch;
 import com.google.common.hash.BloomFilter;
 import com.google.common.hash.Funnels;
 import java.nio.charset.StandardCharsets;
@@ -19,7 +22,7 @@ import java.util.Set;
 import java.util.concurrent.atomic.AtomicReference;
 
 /**
- * L1 企業精準名單比對核心引擎（Guava {@link BloomFilter} + Salted SHA-256 雙階段查詢）。
+ * L1 企業精準名單比對核心引擎（公開入口：Guava {@link BloomFilter} + Salted SHA-256 雙階段查詢）。
  * <p>
  * <strong>核心架構特性</strong>：
  * <ol>
@@ -42,7 +45,7 @@ public class BloomFilterEdmEngine {
     /**
      * 不可變 EDM 索引與分詞設定
      */
-    private final EdmIndexConfig config;
+    private final EdmIndexSpec config;
 
     /**
      * 執行期無鎖讀取之不可變指紋快照（支援原子熱重載）
@@ -57,7 +60,7 @@ public class BloomFilterEdmEngine {
      * @param rawSeedValues         選配之開發／測試用明文條目（建置當下即刻轉雜湊，絕不保留明文參照）
      */
     public BloomFilterEdmEngine(
-            EdmIndexConfig config,
+            EdmIndexSpec config,
             Collection<String> prehashedFingerprints,
             Collection<String> rawSeedValues
     ) {
@@ -227,33 +230,5 @@ public class BloomFilterEdmEngine {
             lastEnd = span.endIndex();
         }
         return results;
-    }
-
-    /**
-     * 單一版本的不可變 EDM 指紋查詢快照（供 {@link AtomicReference} 無鎖讀取與原子切換）。
-     *
-     * @param bloomFilter Guava BloomFilter（第一道極速過濾，絕無假陰性）
-     * @param exactHashes 選配之不可變雜湊確認集合（啟用精準確認模式時非 {@code null}，可達 0% 假陽性）
-     * @param recordCount 本快照包含之不重複指紋總筆數
-     */
-    private record EdmSnapshot(
-            BloomFilter<CharSequence> bloomFilter,
-            Set<String> exactHashes,
-            int recordCount
-    ) {
-        /**
-         * 執行雙階段指紋查詢：先經 BloomFilter 百奈秒級初篩，再視開關進入精準雜湊集合二次確認。
-         *
-         * @param fingerprint 64 碼小寫 Salted SHA-256 指紋
-         * @return {@code true} 表示該指紋命中企業精準名單
-         */
-        private boolean containsFingerprint(String fingerprint) {
-            // 第一道：BloomFilter 回傳 false 代表 100% 不在名單中，直接淘汰
-            if (!bloomFilter.mightContain(fingerprint)) {
-                return false;
-            }
-            // 第二道：若啟用 exactHashes 則做精準集合比對（0% 假陽性）；未啟用時採純 BloomFilter 結果
-            return exactHashes == null || exactHashes.contains(fingerprint);
-        }
     }
 }

@@ -2,8 +2,8 @@ package com.dlp.application.assembler;
 
 import com.dlp.application.shared.dto.DictionaryKeywordGottenResult;
 import com.dlp.application.shared.dto.DictionaryKeywordSearchedResult;
-import com.dlp.application.view.DictionaryKeywordGottenView;
-import com.dlp.application.view.DictionaryKeywordSearchedView;
+import com.dlp.application.shared.view.DictionaryKeywordGottenView;
+import com.dlp.application.shared.view.DictionaryKeywordSearchedView;
 import java.util.List;
 import java.util.Objects;
 import org.springframework.stereotype.Component;

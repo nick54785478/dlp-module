@@ -4,7 +4,7 @@ import com.dlp.application.port.out.DictionaryDetectorPort;
 import com.dlp.application.shared.dto.DetectionFindingGottenResult;
 import com.dlp.infrastructure.engine.detection.dictionary.AhoCorasickDictionaryEngine;
 import com.dlp.infrastructure.engine.masking.DataMaskingEngine;
-import com.dlp.infrastructure.engine.shared.DetectionMatch;
+import com.dlp.infrastructure.engine.detection.model.DetectionMatch;
 import java.util.List;
 import java.util.Objects;
 import org.springframework.stereotype.Component;

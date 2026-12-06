@@ -99,7 +99,7 @@ EDM 模組在整體 DLP 系統中的裝配、請求掃描與跨引擎匯流流�
 flowchart TD
     subgraph Startup["啟動期（組裝不可變指紋快照，記憶體零明文）"]
         ENV["application.yml + 環境變數\n(DLP_EDM_SALT / PREHASHED / SEED)"] --> PROP["DlpEdmProperties\n(com.dlp.config.properties)"]
-        PROP --> CFG["DlpEngineConfig\n建置並驗證 EdmIndexConfig"]
+        PROP --> CFG["DlpEngineConfig\n建置並驗證 EdmIndexSpec"]
         CFG --> ENG["BloomFilterEdmEngine\n建構不可變 EdmSnapshot\n(BloomFilter + 選配 exactHashes)"]
         ENG --> ADP["ExactDataMatcherAdapter\n自動覆蓋 DlpOptionalPortConfig No-op Bean"]
     end
@@ -118,7 +118,7 @@ flowchart TD
 ### 3.1 三個關鍵架構設計細節
 
 1. **策略開關精準隔離（Opt-in）**：
-   * 只有當本次套用策略的 `enabledTypes` 包含 **`EXACT_DATA_MATCH`** 時，`InspectTextCommandService.runLayeredDetection()` 才會呼叫 `ExactDataMatcherPort.detect(content)`。
+   * 只有當本次套用策略的 `enabledTypes` 包含 **`EXACT_DATA_MATCH`** 時，`InspectionCommandService.runLayeredDetection()` 才會呼叫 `ExactDataMatcherPort.detect(content)`。
    * 預設策略 `policy-default-tw` 未強制開啟 `EXACT_DATA_MATCH`，且預載名單預設為空清單，確保開箱即用零誤報。
 2. **純偵測解耦（方案 A 架構原則）**：
    * `infrastructure/engine/detection/edm/` 內的所有類別**零依賴 `DataMaskingEngine` 與 Spring 框架**；引擎僅回傳純粹的 `DetectionMatch`（含分類、原文半開區間、信心分數與 `edm-bloom-filter` 標記）。
@@ -136,17 +136,17 @@ EDM 與 RE2/J、Aho-Corasick 同屬 L1 平行子引擎，結果匯流至階段�
   * `edm-bloom-filter` 比對命中企業 VIP 名單 → **`0.95`**；
   * 彙整後 `highestScore = max(0.80, 0.95) = 0.95` → **直接升級為 `BLOCK`（`processedContent = null`）**，且稽核明細表完整保留 `pattern-re2j` 與 `edm-bloom-filter` 共 **2 筆**零明文證據，便於資安團隊同時追查「資料類型」與「命中 VIP 名單」雙重原因。
 * **與檔案掃描自動聯動**：
-  * `InspectDocumentCommandService` 複用相同 L1 偵測管線，故上傳 PDF、Office、CSV、HTML 與 ZIP 壓縮檔內含的文字皆自動受 EDM 保護。
+  * `InspectionCommandService` 統一編排純文字與檔案之 L1 偵測管線，故上傳 PDF、Office、CSV、HTML 與 ZIP 壓縮檔內含的文字皆自動受 EDM 保護。
 
 ---
 
 ## 4. 外部化配置與環境變數維護參考
 
-所有 EDM 參數皆集中管理於 [application.yml](../../src/main/resources/application.yml) 並綁定環境變數（`DLP_EDM_*`），`DlpEdmProperties` 類別本身不硬編碼敏感鹽值或環境預設值；參數合法性由不可變記錄 [EdmIndexConfig.java](../../src/main/java/com/dlp/infrastructure/engine/shared/EdmIndexConfig.java) 於啟動期強制把關（不合法時直接 Fail-Fast 中止啟動）。
+所有 EDM 參數皆集中管理於 [application.yml](../../src/main/resources/application.yml) 並綁定環境變數（`DLP_EDM_*`），`DlpEdmProperties` 類別本身不硬編碼敏感鹽值或環境預設值；參數合法性由不可變記錄 [EdmIndexSpec.java](../../src/main/java/com/dlp/infrastructure/engine/detection/edm/model/EdmIndexSpec.java) 於啟動期強制把關（不合法時直接 Fail-Fast 中止啟動）。
 
 ### 4.1 完整參數與環境變數對照表
 
-| `application.yml` 屬性鍵 (`dlp.edm.*`) | 對應環境變數 | 預設值 | 啟動期驗證規則（`EdmIndexConfig`） | 維運調校說明 |
+| `application.yml` 屬性鍵 (`dlp.edm.*`) | 對應環境變數 | 預設值 | 啟動期驗證規則（`EdmIndexSpec`） | 維運調校說明 |
 | :--- | :--- | :---: | :--- | :--- |
 | `enabled` | `DLP_EDM_ENABLED` | `true` | `boolean` | 設為 `false` 可緊急全域關閉 EDM（`scan()` 立即回傳空清單） |
 | `salt` | `DLP_EDM_SALT` | `dev-local-edm-salt-change-in-prod` | **`enabled=true` 時不可空白** | 企業專屬雜湊鹽值；**正式環境務必由 Secret Manager / 環境變數覆寫** |
@@ -198,7 +198,7 @@ $bytes = [System.Text.Encoding]::UTF8.GetBytes("${env:DLP_EDM_SALT}:${normalized
 
 | 異常現象 | 可能根因 | 排查與修復方式 |
 | :--- | :--- | :--- |
-| **服務啟動失敗並拋出 `IllegalArgumentException`** | 1. `enabled=true` 但 `DLP_EDM_SALT` 為空<br>2. `prehashed-fingerprints` 含有非 64 碼或非十六進位字元<br>3. `fpp`、`match-score`、`cjk-min-len/max-len` 超出合法區間 | 檢查啟動 Log 中 `EdmIndexConfig` 或 `EdmTokenNormalizer.normalizePrehashedFingerprint` 的例外訊息，修正對應環境變數格式。 |
+| **服務啟動失敗並拋出 `IllegalArgumentException`** | 1. `enabled=true` 但 `DLP_EDM_SALT` 為空<br>2. `prehashed-fingerprints` 含有非 64 碼或非十六進位字元<br>3. `fpp`、`match-score`、`cjk-min-len/max-len` 超出合法區間 | 檢查啟動 Log 中 `EdmIndexSpec` 或 `EdmTokenNormalizer.normalizePrehashedFingerprint` 的例外訊息，修正對應環境變數格式。 |
 | **名單已載入但掃描完全沒命中（漏報）** | 1. 套用策略的 `enabledTypes` 未勾選 `EXACT_DATA_MATCH`<br>2. `DLP_EDM_ENABLED=false` 或 `indexedRecordCount() == 0`<br>3. 來源端預先雜湊使用的 `salt` 或 `stripSeparators` 與引擎不一致<br>4. 目標詞彙正規化後長度小於 `min-token-length`（預設 6）<br>5. 目標為純中文 VIP 姓名但未開啟 `DLP_EDM_ENABLE_CJK_NGRAM=true` | 依序確認策略 `GET /api/v1/dlp/policies/{id}` → 核對 `EdmTokenNormalizer` 離線正規化結果是否與線上完全一致 → 確認 `min-token-length` 與 `enable-cjk-ngram` 設定。 |
 | **中文文本掃描延遲上升或出現假命中** | 開啟 `enable-cjk-ngram=true` 且 `cjk-max-len` 設過大，或關閉了 `exact-confirmation-enabled` | 將 `cjk-min-len` 維持 `2`、`cjk-max-len` 限制於 `3`～`4`，並確保 `exact-confirmation-enabled=true` 杜絕 BloomFilter 假陽性。 |
 | **高風險 VIP 僅需先觀察、不要直接阻斷** | 預設 `match-score=0.95` 超過標準 `blockThreshold=0.90` | 導入觀察期可暫時設定 `DLP_EDM_MATCH_SCORE=0.60`（落於 `AUDIT` 區間）或建立獨立策略提高 `blockThreshold`，待確認零誤報後再恢復 `0.95`。 |
@@ -214,12 +214,13 @@ $bytes = [System.Text.Encoding]::UTF8.GetBytes("${env:DLP_EDM_SALT}:${normalized
 | :--- | :--- | :---: |
 | 外部化屬性配置與環境變數綁定（`dlp.edm.*`） | [application.yml](../../src/main/resources/application.yml) ｜ [DlpEdmProperties.java](../../src/main/java/com/dlp/config/properties/DlpEdmProperties.java) | `L98-L125` / `L14-L187` |
 | 啟動期組裝不可變設定並註冊引擎 Bean | [DlpEngineConfig.java](../../src/main/java/com/dlp/config/config/DlpEngineConfig.java) | `L81-L107` |
-| 引擎不可變設定與啟動期 Fail-Fast 參數驗證 | [EdmIndexConfig.java](../../src/main/java/com/dlp/infrastructure/engine/shared/EdmIndexConfig.java) | `L22-L62` |
-| 統一正規化（NFKC / 小寫 / 去分隔符）與 Salted SHA-256 | [EdmTokenNormalizer.java](../../src/main/java/com/dlp/infrastructure/engine/detection/edm/EdmTokenNormalizer.java) | `L18-L110` |
-| 三類智慧分詞器（英數識別碼、空白數字組、CJK N-gram） | [EdmTokenizer.java](../../src/main/java/com/dlp/infrastructure/engine/detection/edm/EdmTokenizer.java) | `L24-L202` |
-| Guava BloomFilter 雙階段查詢與無鎖原子熱重載引擎 | [BloomFilterEdmEngine.java](../../src/main/java/com/dlp/infrastructure/engine/detection/edm/BloomFilterEdmEngine.java) | `L35-L217` |
+| 引擎不可變設定與啟動期 Fail-Fast 參數驗證 | [EdmIndexSpec.java](../../src/main/java/com/dlp/infrastructure/engine/detection/edm/model/EdmIndexSpec.java) | `L22-L62` |
+| 不可變雙階段指紋快照與分詞候選區間載體 | [EdmSnapshot.java](../../src/main/java/com/dlp/infrastructure/engine/detection/edm/model/EdmSnapshot.java) ｜ [TokenCandidate.java](../../src/main/java/com/dlp/infrastructure/engine/detection/edm/model/TokenCandidate.java) | `L17-L46` / `L13-L14` |
+| 統一正規化（NFKC / 小寫 / 去分隔符）與 Salted SHA-256 | [EdmTokenNormalizer.java](../../src/main/java/com/dlp/infrastructure/engine/detection/edm/support/EdmTokenNormalizer.java) | `L18-L115` |
+| 三類智慧分詞器（英數識別碼、空白數字組、CJK N-gram） | [EdmTokenizer.java](../../src/main/java/com/dlp/infrastructure/engine/detection/edm/support/EdmTokenizer.java) | `L25-L242` |
+| Guava BloomFilter 雙階段查詢與無鎖原子熱重載引擎 | [BloomFilterEdmEngine.java](../../src/main/java/com/dlp/infrastructure/engine/detection/edm/BloomFilterEdmEngine.java) | `L37-L232` |
 | 出站適配器協調 `DataMaskingEngine` 組裝零明文證據 | [ExactDataMatcherAdapter.java](../../src/main/java/com/dlp/infrastructure/adapter/ExactDataMatcherAdapter.java) ｜ [DetectionFindingAssembler.java](../../src/main/java/com/dlp/infrastructure/adapter/DetectionFindingAssembler.java) | `L19-L50` |
-| 掃描管線依 `EXACT_DATA_MATCH` 開關觸發 EDM 偵測 | [InspectTextCommandService.java](../../src/main/java/com/dlp/application/service/InspectTextCommandService.java) | `L318-L320` |
+| 掃描管線依 `EXACT_DATA_MATCH` 開關觸發 EDM 偵測 | [InspectionCommandService.java](../../src/main/java/com/dlp/application/service/InspectionCommandService.java) | `L318-L320` |
 | EDM 核心引擎單元測試（5 項 BDD 情境） | [BloomFilterEdmEngineTests.java](../../src/test/java/com/dlp/infrastructure/engine/detection/edm/BloomFilterEdmEngineTests.java) | `L1-L159` |
 
 ### 6.2 核心引擎查詢與適配層解耦實作片段

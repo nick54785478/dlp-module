@@ -2,7 +2,7 @@ package com.dlp.application.port.in;
 
 import com.dlp.application.shared.exception.AuditNotFoundException;
 import com.dlp.application.shared.query.GetAuditQuery;
-import com.dlp.application.view.AuditGottenView;
+import com.dlp.application.shared.view.AuditGottenView;
 
 /**
  * 查詢單筆去敏稽核紀錄與所屬命中明細之入站埠（Inbound Port / UseCase）。

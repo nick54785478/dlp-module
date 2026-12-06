@@ -109,14 +109,14 @@ $$\text{highestScore} = \begin{cases} 0.0 & \text{若有效命中筆數為 } 0 \
 | 職責 | 原始碼檔案 | 行號範圍 |
 | :--- | :--- | :---: |
 | 三段遞增門檻不變量守衛（`audit <= mask <= block`） | [RiskThreshold.java](../../../src/main/java/com/dlp/application/shared/vo/RiskThreshold.java) | `L13-L40` |
-| 雜訊過濾、穩定排序、最大值彙整與非放行稽核落盤 | [InspectTextCommandService.java](../../../src/main/java/com/dlp/application/service/InspectTextCommandService.java) | `L248-L291` |
-| 分層偵測（RE2/J + Aho-Corasick 匯流）與 L2 效能短路 | [InspectTextCommandService.java](../../../src/main/java/com/dlp/application/service/InspectTextCommandService.java) | `L306-L344` |
-| 四段區間決策（`decideDisposition`）與處置執行（`applyDisposition`） | [InspectTextCommandService.java](../../../src/main/java/com/dlp/application/service/InspectTextCommandService.java) | `L362-L408` |
+| 雜訊過濾、穩定排序、最大值彙整與非放行稽核落盤 | [InspectionCommandService.java](../../../src/main/java/com/dlp/application/service/InspectionCommandService.java) | `L248-L291` |
+| 分層偵測（RE2/J + Aho-Corasick 匯流）與 L2 效能短路 | [InspectionCommandService.java](../../../src/main/java/com/dlp/application/service/InspectionCommandService.java) | `L306-L344` |
+| 四段區間決策（`decideDisposition`）與處置執行（`applyDisposition`） | [InspectionCommandService.java](../../../src/main/java/com/dlp/application/service/InspectionCommandService.java) | `L362-L408` |
 | 多筆重疊區間合併與三種無金鑰不可逆遮罩模式 | [DataMaskingEngine.java](../../../src/main/java/com/dlp/infrastructure/engine/masking/DataMaskingEngine.java) | `L35-L153` |
 | 預設策略 `policy-default-tw` 門檻初始化 | [DlpDefaultPolicyConfig.java](../../../src/main/java/com/dlp/config/config/DlpDefaultPolicyConfig.java) | `L56-L70` |
 | 示範策略 `policy-ai-strict`、`policy-internal-audit` 門檻初始化 | [DlpSampleDataInitializer.java](../../../src/main/java/com/dlp/config/init/DlpSampleDataInitializer.java) | `L73-L132` |
 
-### 5.2 雜訊過濾、排序、最大值彙整與稽核落盤（`InspectTextCommandService.java:L248-L282`）
+### 5.2 雜訊過濾、排序、最大值彙整與稽核落盤（`InspectionCommandService.java:L248-L282`）
 
 ```java
 // 3. 執行分層偵測管線（L1 確定性偵測 -> 視條件進入 L2 本地 AI 辨識）
@@ -148,7 +148,7 @@ if (action != DispositionAction.ALLOW) {
 }
 ```
 
-### 5.3 L1 跨引擎匯流與 L2 效能短路原則（`InspectTextCommandService.java:L313-L343`）
+### 5.3 L1 跨引擎匯流與 L2 效能短路原則（`InspectionCommandService.java:L313-L343`）
 
 ```java
 // L1：毫秒級確定性偵測（RE2/J 規則校驗、Aho-Corasick 敏感詞典、Guava EDM 精準名單）
@@ -182,7 +182,7 @@ if (enableL2AiCheck && preliminaryMax < policy.riskThreshold().blockThreshold())
 }
 ```
 
-### 5.4 四段門檻決策與處置執行（`InspectTextCommandService.java:L362-L408`）
+### 5.4 四段門檻決策與處置執行（`InspectionCommandService.java:L362-L408`）
 
 ```java
 private DispositionAction decideDisposition(PolicyGottenResult policy, double highestScore) {

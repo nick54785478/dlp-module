@@ -20,3 +20,4 @@ Thumbs.db
 ### Local Models / Runtime Data ###
 models/
 *.onnx
+docker-compose/.env

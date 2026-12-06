@@ -4,8 +4,10 @@ import static org.assertj.core.api.Assertions.assertThat;
 import static org.assertj.core.api.Assertions.assertThatThrownBy;
 
 import com.dlp.application.shared.vo.SensitivityType;
-import com.dlp.infrastructure.engine.shared.DetectionMatch;
-import com.dlp.infrastructure.engine.shared.EdmIndexConfig;
+import com.dlp.infrastructure.engine.detection.edm.model.EdmIndexSpec;
+import com.dlp.infrastructure.engine.detection.edm.support.EdmTokenNormalizer;
+import com.dlp.infrastructure.engine.detection.edm.support.EdmTokenizer;
+import com.dlp.infrastructure.engine.detection.model.DetectionMatch;
 import java.util.List;
 import org.junit.jupiter.api.Test;
 
@@ -19,8 +21,8 @@ class BloomFilterEdmEngineTests {
 
     private static final String TEST_SALT = "unit-test-enterprise-salt-2026";
 
-    private static EdmIndexConfig defaultConfig(boolean enabled, boolean enableCjkNgram) {
-        return new EdmIndexConfig(
+    private static EdmIndexSpec defaultConfig(boolean enabled, boolean enableCjkNgram) {
+        return new EdmIndexSpec(
                 enabled,
                 TEST_SALT,
                 1000L,

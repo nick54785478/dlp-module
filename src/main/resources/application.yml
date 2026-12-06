@@ -128,3 +128,54 @@ dlp:
     # 【預設本機測試資料】開箱即內建 4 筆驗收名單（VIP 身分證、高管信箱、專屬客編、VIP 卡號），對應 edm-testing-guide.md 全劇本；
     #               因預設策略 policy-default-tw 未勾選 EXACT_DATA_MATCH，不會影響一般掃描；正式環境請設為空字串並改用 prehashed-fingerprints
     seed-values: ${DLP_EDM_SEED_VALUES:A123456789,vip.ceo@corp.tw,VIP-2026-88991,4532015112830366}
+
+  # ============================================================================
+  # L2 本地／外部 AI 進階偵測總開關（對應 DlpAiProperties）
+  # ============================================================================
+  # 總旗標控制是否允許啟用所有 L2／外部 AI 相關功能（包含 P4-14 ONNX NER 與 P4-15 Ollama 語意複檢）：
+  #   - false（預設）：強制停用全部 AI 元件，不載入 ONNX 原生庫、不連線 Ollama，維持純 L1 輕量模式。
+  #   - true ：允許依下方 dlp.ner.enabled 與 dlp.semantic.enabled 個別子開關啟用對應 AI 能力。
+  ai:
+    enabled: ${DLP_AI_ENABLED:false}
+
+  # L2 本地端 ONNX NER 命名實體辨識（P4-14 選配，JVM 內嵌推論零中間件，對應 DlpNerProperties）
+  # 啟用條件：須同時滿足 dlp.ai.enabled=true 與 dlp.ner.enabled=true
+  ner:
+    # 子開關：是否啟用 L2 本地 NER 引擎（環境變數：DLP_NER_ENABLED）
+    enabled: ${DLP_NER_ENABLED:false}
+    # 本地 ONNX 模型檔路徑（.onnx；環境變數：DLP_NER_MODEL_PATH）
+    model-path: ${DLP_NER_MODEL_PATH:./models/ner/model.onnx}
+    # HuggingFace 分詞器檔案路徑（tokenizer.json；環境變數：DLP_NER_TOKENIZER_PATH）
+    tokenizer-path: ${DLP_NER_TOKENIZER_PATH:./models/ner/tokenizer.json}
+    # BIO 標籤定義檔路徑（支援 JSON 陣列、id2label 物件或 HuggingFace config.json；環境變數：DLP_NER_LABELS_PATH）
+    labels-path: ${DLP_NER_LABELS_PATH:./models/ner/labels.json}
+    # 單一滑動視窗最大 Token 長度（環境變數：DLP_NER_MAX_SEQ_LEN）
+    max-sequence-length: ${DLP_NER_MAX_SEQ_LEN:512}
+    # 長文本滑動視窗重疊 Token 數（環境變數：DLP_NER_CHUNK_STRIDE）
+    chunk-stride: ${DLP_NER_CHUNK_STRIDE:64}
+    # 實體輸出最低信心分數門檻（0.0 ~ 1.0；環境變數：DLP_NER_MIN_CONFIDENCE）
+    min-confidence: ${DLP_NER_MIN_CONFIDENCE:0.70}
+    # ONNX Runtime CPU 單次運算內部執行緒數（環境變數：DLP_NER_THREADS）
+    intra-op-num-threads: ${DLP_NER_THREADS:2}
+    # 找不到模型檔時的啟動行為（FALLBACK_NOOP 降級不中斷啟動 | FAIL_FAST 啟動即報錯；環境變數：DLP_NER_MISSING_MODEL_BEHAVIOR）
+    missing-model-behavior: ${DLP_NER_MISSING_MODEL_BEHAVIOR:FALLBACK_NOOP}
+
+  # L2 本地端 Ollama 語意風險複檢（P4-15 選配，對接本地／內網 Ollama，對應 DlpSemanticProperties）
+  # 啟用條件：須同時滿足 dlp.ai.enabled=true 與 dlp.semantic.enabled=true
+  semantic:
+    # 子開關：是否啟用本地 Ollama 語意風險複檢（環境變數：DLP_SEMANTIC_ENABLED）
+    enabled: ${DLP_SEMANTIC_ENABLED:false}
+    # 本地或內網 Ollama 服務位址（優先讀取 DLP_SEMANTIC_BASE_URL，其次沿用 SPRING_AI_OLLAMA_BASE_URL）
+    base-url: ${DLP_SEMANTIC_BASE_URL:${SPRING_AI_OLLAMA_BASE_URL:http://localhost:11434}}
+    # 本地已拉取之輕量語言模型名稱（環境變數：DLP_SEMANTIC_MODEL）
+    model: ${DLP_SEMANTIC_MODEL:qwen2.5:3b}
+    # 單次推論 HTTP 逾時上限毫秒數（預設 30000 ms，兼顧 CPU 首次冷啟動載入模型耗時；環境變數：DLP_SEMANTIC_TIMEOUT_MS）
+    timeout-ms: ${DLP_SEMANTIC_TIMEOUT_MS:30000}
+    # 送交模型複檢之最大文本字元數（超過自動截斷；環境變數：DLP_SEMANTIC_MAX_INPUT_CHARS）
+    max-input-chars: ${DLP_SEMANTIC_MAX_INPUT_CHARS:4000}
+    # 認定為語意機敏風險之最低信心分數門檻（0.0 ~ 1.0；環境變數：DLP_SEMANTIC_MIN_CONFIDENCE）
+    min-confidence: ${DLP_SEMANTIC_MIN_CONFIDENCE:0.75}
+    # 模型採樣溫度（預設 0.0 確保判定穩定可重現；環境變數：DLP_SEMANTIC_TEMPERATURE）
+    temperature: ${DLP_SEMANTIC_TEMPERATURE:0.0}
+    # 服務不可達、逾時或回應非法 JSON 時之失敗策略（DEGRADE_SKIP 降級略過 | FAIL_CLOSED_BLOCK 阻斷；環境變數：DLP_SEMANTIC_FAILURE_STRATEGY）
+    failure-strategy: ${DLP_SEMANTIC_FAILURE_STRATEGY:DEGRADE_SKIP}
