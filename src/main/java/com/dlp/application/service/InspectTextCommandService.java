@@ -10,11 +10,13 @@ import com.dlp.application.port.out.ExternalDataProtectorPort;
 import com.dlp.application.port.out.NerDetectorPort;
 import com.dlp.application.port.out.PatternDetectorPort;
 import com.dlp.application.port.out.PolicyRepositoryPort;
+import com.dlp.application.port.out.PolicyRuleRepositoryPort;
 import com.dlp.application.port.out.SemanticReviewerPort;
 import com.dlp.application.shared.command.InspectTextCommand;
 import com.dlp.application.shared.dto.DetectionFindingGottenResult;
 import com.dlp.application.shared.dto.InspectionGottenResult;
 import com.dlp.application.shared.dto.PolicyGottenResult;
+import com.dlp.application.shared.dto.PolicyRuleOverrideGottenResult;
 import com.dlp.application.shared.dto.ProtectionGottenResult;
 import com.dlp.application.shared.exception.PolicyNotFoundException;
 import com.dlp.application.shared.vo.ContentChannel;
@@ -28,8 +30,10 @@ import org.springframework.stereotype.Service;
 import java.time.Instant;
 import java.util.ArrayList;
 import java.util.Comparator;
+import java.util.EnumMap;
 import java.util.EnumSet;
 import java.util.List;
+import java.util.Map;
 import java.util.Objects;
 import java.util.Set;
 import java.util.UUID;
@@ -72,6 +76,11 @@ public class InspectTextCommandService implements InspectTextUseCase {
      * 防護策略持久化存取出站埠
      */
     private final PolicyRepositoryPort policyRepositoryPort;
+
+    /**
+     * 策略級規則覆寫持久化存取出站埠
+     */
+    private final PolicyRuleRepositoryPort policyRuleRepositoryPort;
 
     /**
      * L1 結構化正則、演算法檢核與上下文加權偵測埠
@@ -122,6 +131,7 @@ public class InspectTextCommandService implements InspectTextUseCase {
      * 建立純文字掃描編排服務並注入所有必要的出站埠與資料組裝器。
      *
      * @param policyRepositoryPort      防護策略持久化出站埠
+     * @param policyRuleRepositoryPort  策略級規則覆寫持久化出站埠
      * @param patternDetectorPort       L1 結構化規則與校驗偵測埠
      * @param dictionaryDetectorPort    L1 敏感詞典偵測埠
      * @param exactDataMatcherPort      L1 企業精準名單比對埠
@@ -135,6 +145,7 @@ public class InspectTextCommandService implements InspectTextUseCase {
      */
     public InspectTextCommandService(
         PolicyRepositoryPort policyRepositoryPort,
+        PolicyRuleRepositoryPort policyRuleRepositoryPort,
         PatternDetectorPort patternDetectorPort,
         DictionaryDetectorPort dictionaryDetectorPort,
         ExactDataMatcherPort exactDataMatcherPort,
@@ -146,6 +157,7 @@ public class InspectTextCommandService implements InspectTextUseCase {
         InspectionDtoAssembler inspectionDtoAssembler
     ) {
         this.policyRepositoryPort = Objects.requireNonNull(policyRepositoryPort, "policyRepositoryPort must not be null");
+        this.policyRuleRepositoryPort = Objects.requireNonNull(policyRuleRepositoryPort, "policyRuleRepositoryPort must not be null");
         this.patternDetectorPort = Objects.requireNonNull(patternDetectorPort, "patternDetectorPort must not be null");
         this.dictionaryDetectorPort = Objects.requireNonNull(dictionaryDetectorPort, "dictionaryDetectorPort must not be null");
         this.exactDataMatcherPort = Objects.requireNonNull(exactDataMatcherPort, "exactDataMatcherPort must not be null");
@@ -310,8 +322,10 @@ public class InspectTextCommandService implements InspectTextUseCase {
     ) {
         Set<SensitivityType> enabledTypes = policy.enabledTypes();
 
-        // L1：毫秒級確定性偵測（RE2/J 規則校驗、Aho-Corasick 敏感詞典、Guava EDM 精準名單）
-        List<DetectionFindingGottenResult> findings = new ArrayList<>(safeList(patternDetectorPort.detect(content, enabledTypes)));
+        // L1：毫秒級確定性偵測（RE2/J 規則校驗含策略級覆寫、Aho-Corasick 敏感詞典、Guava EDM 精準名單）
+        Map<SensitivityType, PolicyRuleOverrideGottenResult> policyOverrides = loadPolicyOverrides(policy.policyId());
+        List<DetectionFindingGottenResult> findings = new ArrayList<>(
+                safeList(patternDetectorPort.detect(content, enabledTypes, policyOverrides)));
         if (enabledTypes.contains(SensitivityType.CUSTOM_KEYWORD)) {
             findings.addAll(safeList(dictionaryDetectorPort.detect(content)));
         }
@@ -405,6 +419,26 @@ public class InspectTextCommandService implements InspectTextUseCase {
             }
             case BLOCK -> null;
         };
+    }
+
+    /**
+     * 依策略識別碼載入該策略專屬之 L1 規則覆寫映射表（查無覆寫時回傳空 Map，自動沿用全域預設）。
+     *
+     * @param policyId 目標防護策略識別碼
+     * @return 機敏大類對應之策略覆寫映射表
+     */
+    private Map<SensitivityType, PolicyRuleOverrideGottenResult> loadPolicyOverrides(PolicyId policyId) {
+        List<PolicyRuleOverrideGottenResult> rules = policyRuleRepositoryPort.findByPolicyId(policyId);
+        if (rules == null || rules.isEmpty()) {
+            return Map.of();
+        }
+        Map<SensitivityType, PolicyRuleOverrideGottenResult> overrideMap = new EnumMap<>(SensitivityType.class);
+        for (PolicyRuleOverrideGottenResult rule : rules) {
+            if (rule != null && rule.sensitivityType() != null) {
+                overrideMap.put(rule.sensitivityType(), rule);
+            }
+        }
+        return overrideMap;
     }
 
     /**

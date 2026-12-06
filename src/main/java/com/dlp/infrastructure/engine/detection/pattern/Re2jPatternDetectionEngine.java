@@ -7,6 +7,7 @@ import com.dlp.infrastructure.engine.detection.pattern.catalog.BuiltInPatternRul
 import com.dlp.infrastructure.engine.detection.pattern.validator.PatternValidatorRegistry;
 import com.dlp.infrastructure.engine.shared.DetectionMatch;
 import com.dlp.infrastructure.engine.shared.PatternRuleSpec;
+import com.dlp.infrastructure.engine.shared.PatternScoreOverride;
 import com.google.re2j.Matcher;
 import com.google.re2j.Pattern;
 import com.google.re2j.PatternSyntaxException;
@@ -124,7 +125,7 @@ public class Re2jPatternDetectionEngine {
     }
 
     /**
-     * 依策略啟用的機敏資料分類清單執行 L1 結構化規則掃描。
+     * 依策略啟用的機敏資料分類清單執行 L1 結構化規則掃描（沿用全域預設分數與上下文關鍵字）。
      * <p>
      * 僅會執行 {@code enabledTypes} 中有勾選且存在於當前快照的規則清單；
      * 未勾選的分類將直接略過不掃描。
@@ -134,22 +135,50 @@ public class Re2jPatternDetectionEngine {
      * @return 所有通過演算法校驗之純命中結果清單（每筆包含分類、區間與綜合信心分數）
      */
     public List<DetectionMatch> scan(String content, Set<SensitivityType> enabledTypes) {
+        return scan(content, enabledTypes, Map.of());
+    }
+
+    /**
+     * 依策略啟用的機敏資料分類與策略級規則覆寫表執行 L1 結構化規則掃描。
+     * <p>
+     * 覆寫規則採 O(1) 記憶體查表，不需重新編譯任何 RE2/J 正則：
+     * <ul>
+     *   <li>若 {@code overrides} 對指定大類設定 {@code enabled = false}，則本次掃描略過該大類。</li>
+     *   <li>若 {@code enabled = true}，則覆寫三段評分權重；覆寫 {@code contextKeywords} 非空時取代全域預設關鍵字，
+     *       為空清單時沿用全域規則預設關鍵字。</li>
+     * </ul>
+     *
+     * @param content      待掃描純文字內容
+     * @param enabledTypes 策略啟用偵測的機敏資料分類集合（開關清單）
+     * @param overrides    策略級規則覆寫對照表（可為 {@code null} 或空 Map）
+     * @return 所有通過演算法校驗之純命中結果清單（每筆包含分類、區間與綜合信心分數）
+     */
+    public List<DetectionMatch> scan(
+            String content,
+            Set<SensitivityType> enabledTypes,
+            Map<SensitivityType, PatternScoreOverride> overrides
+    ) {
         if (content == null || content.isEmpty() || enabledTypes == null || enabledTypes.isEmpty()) {
             return List.of();
         }
         Map<SensitivityType, List<PatternRuleSpec>> snapshot = snapshotRef.get();
+        Map<SensitivityType, PatternScoreOverride> safeOverrides = overrides == null ? Map.of() : overrides;
         // 預先轉小寫一份，供所有規則的上下文視窗比對重複使用，避免迴圈內反覆配置字串
         String lowerContent = content.toLowerCase(Locale.ROOT);
         List<DetectionMatch> matches = new ArrayList<>();
 
         // 依策略勾選的大類逐一查表，並遍歷該大類下所有啟用規則（支援一對多雲端／跨國規則）
         for (SensitivityType type : enabledTypes) {
+            PatternScoreOverride override = safeOverrides.get(type);
+            if (override != null && !override.enabled()) {
+                continue;
+            }
             List<PatternRuleSpec> specs = snapshot.get(type);
             if (specs == null || specs.isEmpty()) {
                 continue;
             }
             for (PatternRuleSpec spec : specs) {
-                scanSingleRule(content, lowerContent, spec, matches);
+                scanSingleRule(content, lowerContent, spec, override, matches);
             }
         }
         return matches;
@@ -161,14 +190,17 @@ public class Re2jPatternDetectionEngine {
      * @param content      原始待掃描純文字內容
      * @param lowerContent 預先轉小寫之待掃描內容（供上下文視窗關鍵字比對複用）
      * @param spec         預編譯完成之單條規則規格
+     * @param override     對應大類之策略覆寫參數（若無覆寫則為 {@code null}）
      * @param out          累積純命中結果之輸出清單
      */
     private void scanSingleRule(
             String content,
             String lowerContent,
             PatternRuleSpec spec,
+            PatternScoreOverride override,
             List<DetectionMatch> out
     ) {
+        List<String> effectiveKeywords = resolveEffectiveKeywords(spec, override);
         // 第一段（格式初篩）：以預編譯 RE2/J 線性正則找出所有候選區間 [start, end)
         Matcher matcher = spec.compiledPattern().matcher(content);
         while (matcher.find()) {
@@ -186,10 +218,10 @@ public class Re2jPatternDetectionEngine {
             }
 
             // 第三段（上下文視窗加權）：檢查命中位置前後各 32 字元是否出現關聯語境關鍵字
-            boolean contextMatched = hasContextKeyword(lowerContent, start, end, spec.contextKeywords());
+            boolean contextMatched = hasContextKeyword(lowerContent, start, end, effectiveKeywords);
 
             // 彙整三段分數（上限 1.0），輸出純 DetectionMatch（去敏證據交由 adapter 層統一產出）
-            double totalScore = calculateScore(spec, validationPassed, contextMatched);
+            double totalScore = calculateScore(spec, override, validationPassed, contextMatched);
             out.add(new DetectionMatch(
                     spec.sensitivityType(),
                     new TextSpan(start, end),
@@ -200,20 +232,47 @@ public class Re2jPatternDetectionEngine {
     }
 
     /**
+     * 解析單條規則最終生效之上下文關鍵字清單。
+     * <p>
+     * 當策略覆寫存在且其 {@code contextKeywords} 非空時採用策略自訂關鍵字；
+     * 若覆寫不存在或覆寫清單為空，則回退沿用全域正則規則預設關鍵字。
+     *
+     * @param spec     全域正則規則規格
+     * @param override 策略級覆寫規格（可為 {@code null}）
+     * @return 最終生效之上下文關鍵字清單
+     */
+    private static List<String> resolveEffectiveKeywords(PatternRuleSpec spec, PatternScoreOverride override) {
+        if (override != null && !override.contextKeywords().isEmpty()) {
+            return override.contextKeywords();
+        }
+        return spec.contextKeywords();
+    }
+
+    /**
      * 依三段式評分公式計算單筆命中的綜合信心分數（取小數點後三位，上限封頂 1.0）。
      *
-     * @param spec             規則規格（含基礎分、校驗加分與上下文加分）
+     * @param spec             全域規則規格（未覆寫時之預設三段權重）
+     * @param override         策略級覆寫規格（非 {@code null} 時優先採用其三段權重）
      * @param validationPassed 第二段演算法校驗是否通過
      * @param contextMatched   第三段上下文視窗是否命中任一關聯詞
      * @return 綜合信心分數（0.0 ~ 1.0）
      */
-    private double calculateScore(PatternRuleSpec spec, boolean validationPassed, boolean contextMatched) {
-        double score = spec.baseScore();
+    private double calculateScore(
+            PatternRuleSpec spec,
+            PatternScoreOverride override,
+            boolean validationPassed,
+            boolean contextMatched
+    ) {
+        double base = override != null ? override.baseScore() : spec.baseScore();
+        double validationBoost = override != null ? override.validationBoostScore() : spec.validationBoostScore();
+        double contextBoost = override != null ? override.contextBoostScore() : spec.contextBoostScore();
+
+        double score = base;
         if (validationPassed) {
-            score += spec.validationBoostScore();
+            score += validationBoost;
         }
         if (contextMatched) {
-            score += spec.contextBoostScore();
+            score += contextBoost;
         }
         // 以四捨五入消除浮點數二進位誤差（如 0.4 + 0.4 + 0.2 = 1.0000000000000002）並封頂於 1.0
         return Math.min(1.0, Math.round(score * 1000.0) / 1000.0);

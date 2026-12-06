@@ -122,7 +122,7 @@ flowchart TD
 | 優先序 | 任務項目 | 涉及元件 / Port | 核心交付與驗收標準 |
 | :---: | :--- | :--- | :--- |
 | **P3-11** | **可自訂正則規則庫與熱重載** | `PatternRuleEntity` (`dlp_pattern_rule`)<br>`PatternRuleRepositoryPort`<br>`PatternValidatorRegistry`<br>`DlpPatternRuleController` | 1. 建立 `dlp_pattern_rule` 充血模型並於啟動時冪等預載 12 條 `builtIn=true` 預設規則。<br>2. 寫入前以 RE2/J 預檢語法，並以 `AtomicReference` 原子切換記憶體快照，零 DB 掃描延遲。<br>3. 支援 `SHANNON_ENTROPY`、`LUHN` 等驗證器代碼，免改碼擴充多雲 API Key 與跨國格式規則。 |
-| **P3-12** | **策略規則覆寫生效與敏感詞典資料庫化** | `PolicyRuleEntity` (`dlp_policy_rule`)<br>`DictionaryKeywordEntity`<br>`AhoCorasickDictionaryEngine` | 1. 讓 `dlp_policy_rule` 策略級微調（三段分數與上下文詞）於掃描期正式覆蓋全域規則預設值。<br>2. 將敏感詞典由 YAML 靜態載入升級為 DB 持久化＋REST 管理端點，異動時背景重建 `Trie` 並原子熱切換。 |
+| **P3-12** | **策略規則覆寫生效與敏感詞典資料庫化** | `PolicyRuleEntity` (`dlp_policy_rule`)<br>`DictionaryKeywordEntity`<br>`AhoCorasickDictionaryEngine` | 1. 讓 `dlp_policy_rule` 策略級微調（三段分數與上下文詞）於掃描期正式覆蓋全域規則預設值（詳見 [policy-override-and-dictionary-db-design.md](../02-architecture/policy-override-and-dictionary-db-design.md)）。<br>2. 將敏感詞典由 YAML 靜態載入升級為 DB 持久化＋REST 管理端點，異動時背景重建 `Trie` 並原子熱切換。 |
 | **P3-13** | **去敏稽核紀錄檢索與統計 API** | `ListAuditUseCase` / `GetAuditUseCase`<br>`AuditQueryService`<br>`DlpAuditController` | 1. 提供依 `traceId`、策略、通道、處置動作與時間區間分頁查詢去敏稽核主檔與明細之唯讀 API。<br>2. 補齊統計摘要查詢與嚴格零明文回歸測試，取代人工進 H2 Console 查表。 |
 
 ---
@@ -151,7 +151,7 @@ flowchart TD
 - [x] **P2-9**：L1 企業精準名單比對（Guava `BloomFilter` + `ExactDataMatcherAdapter`）
 - [~] **P2-10**：外部 KMS / 加密委派整合（**保留介面／按需接入**：已保留 `ExternalDataProtectorPort` + Fail-Closed 501 與設計書 [external-kms-delegation-design.md](../02-architecture/external-kms-delegation-design.md)，與後續階段零相依）
 - [x] **P3-11**：可自訂正則規則庫與開放式驗證器熱重載（`PatternRuleEntity` + `validator_config` JSON + 開放式 `PatternValidatorStrategy` 10 組內建含 `WEIGHTED_MODULO`/`MOD97_IBAN`/`CIDR_MATCH`/`SHANNON_ENTROPY` + 12 條預載 Default + `/api/v1/dlp/pattern-rules` & `/validators`，見 [custom-pattern-rule-design.md](../02-architecture/custom-pattern-rule-design.md)）
-- [ ] **P3-12**：策略規則覆寫生效與敏感詞典資料庫熱重載（`PolicyRuleEntity` 接入管線 + `DictionaryKeywordEntity`）
-- [ ] **P3-13**：去敏稽核紀錄檢索與統計 API（`GET /api/v1/dlp/audits`）
+- [x] **P3-12**：策略規則覆寫生效與敏感詞典資料庫熱重載（`PolicyRuleEntity` 接入 L1 管線＋策略快取＋`/api/v1/dlp/policies/{policyId}/rules`；`DictionaryKeywordEntity`＋`AtomicReference` `Trie` 熱重載＋`/api/v1/dlp/dictionary-keywords`，見 [policy-override-and-dictionary-db-design.md](../02-architecture/policy-override-and-dictionary-db-design.md)）
+- [x] **P3-13**：去敏稽核紀錄檢索與統計 API（`ListAuditUseCase` / `GetAuditUseCase` / `GetAuditStatisticsUseCase`、`AuditRepositoryPort`、`GET /api/v1/dlp/audits`、`/{inspectionId}` 與 `/statistics`，詳見 [audit-query-testing-guide.md](../04-testing/audit-query-testing-guide.md)）
 - [ ] **P4-14**：L2 本地 NER 辨識（ONNX Runtime + DJL + `NerDetectorAdapter`）
 - [ ] **P4-15**：L2 本地語意複檢（Spring AI + Ollama + `SemanticReviewerAdapter`）

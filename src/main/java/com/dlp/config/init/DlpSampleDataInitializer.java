@@ -3,7 +3,6 @@ package com.dlp.config.init;
 import com.dlp.application.shared.vo.DispositionAction;
 import com.dlp.application.shared.vo.MaskingMode;
 import com.dlp.application.shared.vo.SensitivityType;
-import com.dlp.config.config.DlpDefaultPolicyConfig;
 import com.dlp.infrastructure.engine.detection.pattern.validator.strategy.CidrMatchValidatorStrategy;
 import com.dlp.infrastructure.engine.detection.pattern.validator.strategy.Mod97IbanValidatorStrategy;
 import com.dlp.infrastructure.engine.detection.pattern.validator.strategy.ShannonEntropyValidatorStrategy;
@@ -178,44 +177,46 @@ public class DlpSampleDataInitializer implements ApplicationRunner {
     }
 
     private void seedDefaultPolicyRules(Instant now) {
+        // 示範策略級規則覆寫掛載於 policy-ai-strict（AI 對話嚴格策略），
+        // 保持 policy-default-tw 預設零覆寫以完整沿用全域 dlp_pattern_rule（含動態新增之跨國／多雲規則）
         seedRuleIfAbsent(
-                "rule-default-tw-id",
-                DlpDefaultPolicyConfig.DEFAULT_POLICY_ID,
+                "rule-ai-strict-tw-id",
+                AI_STRICT_POLICY_ID,
                 SensitivityType.TW_NATIONAL_ID.name(),
-                0.40,
-                0.40,
-                List.of("身分證", "身分證字號", "國民身分證", "national id"),
-                0.20,
-                now
-        );
-        seedRuleIfAbsent(
-                "rule-default-tw-ubn",
-                DlpDefaultPolicyConfig.DEFAULT_POLICY_ID,
-                SensitivityType.TW_UNIFIED_BUSINESS_NO.name(),
-                0.30,
-                0.30,
-                List.of("統編", "統一編號", "營利事業", "發票", "tax id"),
-                0.35,
-                now
-        );
-        seedRuleIfAbsent(
-                "rule-default-credit-card",
-                DlpDefaultPolicyConfig.DEFAULT_POLICY_ID,
-                SensitivityType.CREDIT_CARD.name(),
-                0.40,
-                0.40,
-                List.of("信用卡", "卡號", "刷卡", "visa", "mastercard"),
-                0.20,
-                now
-        );
-        seedRuleIfAbsent(
-                "rule-default-api-key",
-                DlpDefaultPolicyConfig.DEFAULT_POLICY_ID,
-                SensitivityType.API_KEY.name(),
                 0.50,
-                0.40,
-                List.of("api", "key", "token", "secret", "金鑰", "密鑰"),
-                0.10,
+                0.45,
+                List.of("身分證", "身分證字號", "身份證", "國民身分證", "id", "national id", "roc id"),
+                0.05,
+                now
+        );
+        seedRuleIfAbsent(
+                "rule-ai-strict-tw-ubn",
+                AI_STRICT_POLICY_ID,
+                SensitivityType.TW_UNIFIED_BUSINESS_NO.name(),
+                0.45,
+                0.35,
+                List.of("統編", "統一編號", "營利事業", "發票", "tax id", "ubn", "gui"),
+                0.20,
+                now
+        );
+        seedRuleIfAbsent(
+                "rule-ai-strict-credit-card",
+                AI_STRICT_POLICY_ID,
+                SensitivityType.CREDIT_CARD.name(),
+                0.50,
+                0.45,
+                List.of("信用卡", "卡號", "刷卡", "visa", "mastercard", "jcb", "credit card", "card"),
+                0.05,
+                now
+        );
+        seedRuleIfAbsent(
+                "rule-ai-strict-api-key",
+                AI_STRICT_POLICY_ID,
+                SensitivityType.API_KEY.name(),
+                0.60,
+                0.35,
+                List.of("api", "key", "token", "secret", "金鑰", "密鑰", "憑證"),
+                0.05,
                 now
         );
     }

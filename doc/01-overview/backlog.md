@@ -32,8 +32,8 @@
 | 編號 | 項目名稱 | 狀態 | 前置依賴 | 目標價值與設計參考 |
 | :---: | :--- | :---: | :---: | :--- |
 | **P3-11** (`BL-01`) | **可自訂正則規則庫與開放式驗證器（`PatternRuleEntity` + `PatternValidatorStrategy`）** | `Done` | P2-9 | 已實作 `dlp_pattern_rule`（含 `validator_config` JSON 與 12 條預載 `builtIn=true` 預設規則）、開放式 `PatternValidatorStrategy`（內建 `WEIGHTED_MODULO`、`MOD97_IBAN`、`CIDR_MATCH`、`SHANNON_ENTROPY`、`LUHN` 等 10 組並支援 Spring DI 外掛擴充）、RE2/J 預檢、無鎖熱重載與 `/api/v1/dlp/pattern-rules`（含 `/validators`）API。詳見 [custom-pattern-rule-design.md](../02-architecture/custom-pattern-rule-design.md)。 |
-| **P3-12** (`BL-02`/`03`) | **策略規則覆寫生效與敏感詞典資料庫化** | `Next` | P3-11 | 1. 讓 `dlp_policy_rule` 策略級微調於掃描期正式覆蓋全域規則預設值。<br>2. 將 P1-6 敏感詞典從 `application.yml` 升級為 DB 持久化（`DictionaryKeywordEntity`）＋REST 管理端點，異動時背景重建 Aho-Corasick `Trie` 並原子熱切換。 |
-| **P3-13** (`BL-06`) | **去敏稽核紀錄查詢與統計 API（`GET /api/v1/dlp/audits`）** | `Planned` | P1 完成 | 提供依 `traceId`、策略、通道、處置動作與時間區間分頁檢索去敏稽核紀錄與命中明細之唯讀 Query UseCase 與 REST 端點。 |
+| **P3-12** (`BL-02`/`03`) | **策略規則覆寫生效與敏感詞典資料庫化** | `Done` | P3-11 | 1. 已將 `dlp_policy_rule` 策略級覆寫接入 L1 掃描管線（含策略快取與 `/api/v1/dlp/policies/{policyId}/rules` API）。<br>2. 已將敏感詞典升級為 DB 持久化（`dlp_dictionary_keyword`＋啟動冪等預載 10 內建詞）與 `AtomicReference` 無鎖 `Trie` 熱重載（`/api/v1/dlp/dictionary-keywords`）。詳見 [policy-override-and-dictionary-db-design.md](../02-architecture/policy-override-and-dictionary-db-design.md)。 |
+| **P3-13** (`BL-06`) | **去敏稽核紀錄查詢與統計 API（`GET /api/v1/dlp/audits`）** | `Done` | P1 完成 | 已實作分頁複合檢索（`traceId`／策略／通道／處置動作／機敏分類／時間區間）、單筆詳情與去敏明細查詢（`/{inspectionId}`）及多維度統計摘要（`/statistics`），全程零明文保證。詳見 [audit-query-testing-guide.md](../04-testing/audit-query-testing-guide.md)。 |
 
 ---
 
@@ -41,7 +41,7 @@
 
 | 編號 | 項目名稱 | 狀態 | 前置依賴 | 目標價值與交付重點 |
 | :---: | :--- | :---: | :---: | :--- |
-| **P4-14** | **L2 本地 NER 實體辨識（ONNX + DJL）** | `Planned` | P3 完成 | 載入本地 GLiNER-ONNX 模型辨識非結構化 `PERSON_NAME`、`ADDRESS`、`ORGANIZATION`，無模型檔時自動回退 No-op，且受 L1 阻斷短路保護。 |
+| **P4-14** | **L2 本地 NER 實體辨識（ONNX + DJL）** | `Next` | P3 完成 | 載入本地 GLiNER-ONNX 模型辨識非結構化 `PERSON_NAME`、`ADDRESS`、`ORGANIZATION`，無模型檔時自動回退 No-op，且受 L1 阻斷短路保護。 |
 | **P4-15** | **L2 本地語意風險複檢（Spring AI + Ollama）** | `Planned` | P4-14 | 透過本地 Ollama 小模型（如 Qwen）複檢合約條款、原始碼外洩等純語意風險（承接 L1 + NER 結果作為上下文），具備逾時控制與結構化 JSON 解析驗證。 |
 
 ---
@@ -52,6 +52,6 @@
 | :---: | :--- | :---: | :---: | :--- |
 | **BL-04** | **多國法規與多雲憑證規則包（含獨立驗證器定義表評估）** | `Planned` | P3-11 | 基於 `PatternRuleEntity` + 開放式 `PatternValidatorStrategy` 提供開箱選配規則包（美、日、歐、中、星、Azure、Slack、Stripe、Anthropic）；並於跨國驗證器大量共用時，評估抽離獨立 `dlp_pattern_validator` 驗證器定義表及擴充 `WEIGHTED_MODULO` 字母查表（`charMap` / `checkDigitAlphabet` / `sumProductDigits`）。 |
 | **BL-05** | **開放式 `SensitivityType` 值物件演進（路徑 B）** | `Idea` | P3-11、BL-04 | 若跨國場景需要讓自訂區域類型直接成為策略 `enabledTypes` 一級分類，將 `SensitivityType` 由封閉 `enum` 演進為開放式 Value Object（保留內建常數）。 |
-| **BL-07** | **正式關聯式資料庫與 Schema 版本遷移** | `Planned` | P3-11 | 整合 Flyway（或 Liquibase）管理 `dlp_policy`、`dlp_policy_rule`、`dlp_pattern_rule`、`dlp_inspection_audit`、`dlp_inspection_finding` DDL 版本，提供 PostgreSQL / MySQL 正式環境 Profile。 |
+| **BL-07** | **正式關聯式資料庫與 Schema 版本遷移** | `Planned` | P3-12 | 整合 Flyway（或 Liquibase）管理 `dlp_policy`、`dlp_policy_rule`、`dlp_pattern_rule`、`dlp_dictionary_keyword`、`dlp_inspection_audit`、`dlp_inspection_finding` 6 張資料表 DDL 版本，提供 PostgreSQL / MySQL 正式環境 Profile。 |
 | **BL-08** | **可觀測性指標（Micrometer / Prometheus）** | `Idea` | P2 完成 | 透過 Spring Boot Actuator 暴露掃描延遲（P50/P95/P99）、各偵測器命中數、處置動作分佈（`ALLOW/AUDIT/MASK/BLOCK`）與 ZIP Bomb 攔截計數指標。 |
 | **BL-09** | **掃描件與圖片 OCR 文字擷取擴充** | `Idea` | P1-7 | 於 `TikaContentExtractionEngine` 選配整合本地 OCR（如 Tesseract），支援純圖片檔與掃描型 PDF 的文字辨識防外洩。 |

@@ -1,10 +1,14 @@
 package com.dlp.presentation.exception;
 
+import com.dlp.application.shared.exception.AuditNotFoundException;
+import com.dlp.application.shared.exception.DictionaryKeywordNotFoundException;
 import com.dlp.application.shared.exception.DocumentExtractionException;
+import com.dlp.application.shared.exception.DuplicateDictionaryKeywordException;
 import com.dlp.application.shared.exception.DuplicatePatternRuleCodeException;
 import com.dlp.application.shared.exception.DuplicatePolicyNameException;
 import com.dlp.application.shared.exception.PatternRuleNotFoundException;
 import com.dlp.application.shared.exception.PolicyNotFoundException;
+import com.dlp.application.shared.exception.PolicyRuleNotFoundException;
 import com.dlp.presentation.resource.out.ErrorOccurredResource;
 import java.time.Instant;
 import java.util.stream.Collectors;
@@ -15,6 +19,7 @@ import org.springframework.web.bind.MethodArgumentNotValidException;
 import org.springframework.web.bind.annotation.ExceptionHandler;
 import org.springframework.web.bind.annotation.ResponseStatus;
 import org.springframework.web.bind.annotation.RestControllerAdvice;
+import org.springframework.web.method.annotation.MethodArgumentTypeMismatchException;
 import org.springframework.web.multipart.MaxUploadSizeExceededException;
 
 /**
@@ -71,6 +76,67 @@ public class GlobalExceptionHandler {
     @ResponseStatus(HttpStatus.CONFLICT)
     public ErrorOccurredResource onDuplicatePatternRuleCode(DuplicatePatternRuleCodeException ex) {
         return new ErrorOccurredResource("DLP_PATTERN_RULE_CONFLICT", ex.getMessage(), Instant.now());
+    }
+
+    /**
+     * 處理查無策略級規則覆寫設定例外，回傳 HTTP 404。
+     *
+     * @param ex 查無策略規則覆寫例外
+     * @return 錯誤回應載體
+     */
+    @ExceptionHandler(PolicyRuleNotFoundException.class)
+    @ResponseStatus(HttpStatus.NOT_FOUND)
+    public ErrorOccurredResource onPolicyRuleMissing(PolicyRuleNotFoundException ex) {
+        return new ErrorOccurredResource("DLP_POLICY_RULE_NOT_FOUND", ex.getMessage(), Instant.now());
+    }
+
+    /**
+     * 處理查無敏感詞典詞彙例外，回傳 HTTP 404。
+     *
+     * @param ex 查無敏感詞彙例外
+     * @return 錯誤回應載體
+     */
+    @ExceptionHandler(DictionaryKeywordNotFoundException.class)
+    @ResponseStatus(HttpStatus.NOT_FOUND)
+    public ErrorOccurredResource onDictionaryKeywordMissing(DictionaryKeywordNotFoundException ex) {
+        return new ErrorOccurredResource("DLP_DICTIONARY_KEYWORD_NOT_FOUND", ex.getMessage(), Instant.now());
+    }
+
+    /**
+     * 處理敏感詞典詞彙重複（不分大小寫）例外，回傳 HTTP 409。
+     *
+     * @param ex 敏感詞彙重複例外
+     * @return 錯誤回應載體
+     */
+    @ExceptionHandler(DuplicateDictionaryKeywordException.class)
+    @ResponseStatus(HttpStatus.CONFLICT)
+    public ErrorOccurredResource onDuplicateDictionaryKeyword(DuplicateDictionaryKeywordException ex) {
+        return new ErrorOccurredResource("DLP_DICTIONARY_KEYWORD_CONFLICT", ex.getMessage(), Instant.now());
+    }
+
+    /**
+     * 處理查無掃描稽核紀錄例外，回傳 HTTP 404。
+     *
+     * @param ex 查無掃描稽核例外
+     * @return 錯誤回應載體
+     */
+    @ExceptionHandler(AuditNotFoundException.class)
+    @ResponseStatus(HttpStatus.NOT_FOUND)
+    public ErrorOccurredResource onAuditMissing(AuditNotFoundException ex) {
+        return new ErrorOccurredResource("DLP_AUDIT_NOT_FOUND", ex.getMessage(), Instant.now());
+    }
+
+    /**
+     * 處理查詢參數或路徑參數型別轉換失敗（如非法列舉值或時間格式），回傳 HTTP 400。
+     *
+     * @param ex 參數型別不符例外
+     * @return 錯誤回應載體
+     */
+    @ExceptionHandler(MethodArgumentTypeMismatchException.class)
+    @ResponseStatus(HttpStatus.BAD_REQUEST)
+    public ErrorOccurredResource onTypeMismatch(MethodArgumentTypeMismatchException ex) {
+        String message = "Invalid parameter '" + ex.getName() + "': " + ex.getValue();
+        return new ErrorOccurredResource("DLP_INVALID_PARAMETER", message, Instant.now());
     }
 
     /**

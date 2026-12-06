@@ -56,17 +56,19 @@ flowchart LR
 
 ```mermaid
 flowchart TD
-    subgraph Startup["啟動期（一次性編譯，執行期零重新建置）"]
-        Y["application.yml (dlp.dictionary.*)"] --> P["DlpDictionaryProperties"]
-        P --> C["DlpEngineConfig 合併 keywords 與 weightedKeywords\n(同詞重複時取較高分 Math.max)"]
-        C --> E["AhoCorasickDictionaryEngine\n預編譯不可變 Trie 自動機"]
-        E --> AD["DictionaryDetectorAdapter\n自動覆蓋 No-op 占位 Bean"]
+    subgraph Startup["啟動預載與免重啟熱重載（P3-12 資料庫化 + AtomicReference）"]
+        Y["application.yml (dlp.dictionary.*)"] --> INIT["DlpDefaultDictionaryInitializer (@Order 16)\n冪等預載內建詞至 dlp_dictionary_keyword"]
+        API["REST API /api/v1/dlp/dictionary-keywords\n(POST / PUT / DELETE)"] --> DB[("dlp_dictionary_keyword")]
+        INIT --> DB
+        DB --> REL["DictionaryKeywordReloaderAdapter\n背景重建不可變 Trie + keywordScores"]
+        REL -. "snapshotRef.set() 原子切換" .-> E["AhoCorasickDictionaryEngine\nAtomicReference&lt;DictionarySnapshot&gt;"]
+        E --> AD["DictionaryDetectorAdapter"]
     end
 
-    subgraph Runtime["請求掃描期（文字掃描 & 檔案掃描共用）"]
+    subgraph Runtime["請求掃描期（文字掃描 & 檔案掃描共用，零鎖競爭）"]
         REQ["待檢純文字 / Tika 抽出之文件文字"] --> CHK{"當前套用策略 enabledTypes\n是否勾選 CUSTOM_KEYWORD?"}
         CHK -- "否" --> SKIP["零耗損直接略過"]
-        CHK -- "是" --> SCAN["trie.parseText(content) 單趟掃描"]
+        CHK -- "是" --> SCAN["snapshotRef.get().trie().parseText(content)"]
         SCAN --> IDX["閉區間轉半開區間\nend = emit.getEnd() + 1"]
         IDX --> SCORE["查表取得該詞信心分數\n(找不到時退回 defaultScore)"]
         SCORE --> MASK["即時去敏證據產出\nCUSTOM_KEYWORD:<部分遮罩>"]
@@ -124,9 +126,12 @@ Aho-Corasick 敏感詞典引擎與 RE2/J 結構化規則引擎**屬於同一個�
 
 ---
 
-## 5. 外部化配置與維運調校指南
+## 5. 外部化配置、資料庫管理 API 與維運調校指南
 
-所有詞典開關、預設分數與詞彙皆可透過 `application.yml`（或環境變數）直接覆蓋，**無需修改 Java 程式碼**：
+自 **P3-12** 起，敏感詞典支援**雙軌維護**（啟動預載 `application.yml` ＋ 執行期 REST API 零停機熱重載）：
+
+1. **執行期免重啟管理（推薦）**：透過 `/api/v1/dlp/dictionary-keywords` 執行 `POST`（新增專案代號／黑名單）、`PUT`（調分或停用，含內建詞）、`GET`（查詢／檢索）與 `DELETE`（刪除自訂詞；內建詞 `builtIn=true` 禁止硬刪除），每次寫入皆持久化至 `dlp_dictionary_keyword` 並背景重建 `Trie` 透過 `AtomicReference` 無鎖原子切換。
+2. **啟動期預設種子（`application.yml`）**：應用啟動時由 `DlpDefaultDictionaryInitializer`（`@Order(16)`）讀取 `dlp.dictionary.*` 並依 `normalized_keyword` 冪等寫入資料庫（不覆蓋已存在資料），**無需修改 Java 程式碼**：
 
 ```yaml
 dlp:
@@ -154,16 +159,16 @@ dlp:
 
 ### 6.1 原始碼位置對照
 
-| 職責 | 原始碼檔案 | 行號範圍 |
-| :--- | :--- | :---: |
-| 外部化詞典屬性配置（`dlp.dictionary.*`） | [DlpDictionaryProperties.java](../../src/main/java/com/dlp/config/properties/DlpDictionaryProperties.java) | `L15-L84` |
-| 啟動期組裝詞典規格並註冊引擎 Bean | [DlpEngineConfig.java](../../src/main/java/com/dlp/config/config/DlpEngineConfig.java) | `L33-L55` |
-| 單筆關鍵字與分數不可變規格 | [DictionaryKeywordSpec.java](../../src/main/java/com/dlp/infrastructure/engine/shared/DictionaryKeywordSpec.java) | `L12-L34` |
-| 純偵測命中結果模型（解耦遮罩引擎） | [DetectionMatch.java](../../src/main/java/com/dlp/infrastructure/engine/shared/DetectionMatch.java) | `L20-L43` |
-| Aho-Corasick 自動機預編譯與純掃描引擎 | [AhoCorasickDictionaryEngine.java](../../src/main/java/com/dlp/infrastructure/engine/detection/dictionary/AhoCorasickDictionaryEngine.java) | `L58-L133` |
-| 適配層協調遮罩引擎組裝零明文證據 | [DictionaryDetectorAdapter.java](../../src/main/java/com/dlp/infrastructure/adapter/DictionaryDetectorAdapter.java) ｜ [DetectionFindingAssembler.java](../../src/main/java/com/dlp/infrastructure/adapter/DetectionFindingAssembler.java) | `L19-L51` |
-| 掃描管線中依 `CUSTOM_KEYWORD` 開關觸發詞典偵測 | [InspectTextCommandService.java](../../src/main/java/com/dlp/application/service/InspectTextCommandService.java) | `L306-L320` |
-| 自動機單元測試（中英文、最長重疊匹配、停用短路） | [AhoCorasickDictionaryEngineTests.java](../../src/test/java/com/dlp/infrastructure/engine/detection/dictionary/AhoCorasickDictionaryEngineTests.java) | `L1-L100` |
+| 職責 | 原始碼檔案 | 說明 |
+| :--- | :--- | :--- |
+| 外部化詞典屬性配置（`dlp.dictionary.*`） | [DlpDictionaryProperties.java](../../src/main/java/com/dlp/config/properties/DlpDictionaryProperties.java) | 啟動期預設詞庫與總開關屬性綁定 |
+| 啟動冪等預載與自動機初始化 | [DlpDefaultDictionaryInitializer.java](../../src/main/java/com/dlp/config/init/DlpDefaultDictionaryInitializer.java) ｜ [DlpEngineConfig.java](../../src/main/java/com/dlp/config/config/DlpEngineConfig.java) | `@Order(16)` 冪等寫入 10 個內建詞並刷新線上快照 |
+| 敏感詞典持久化實體與儲存庫 | [DictionaryKeywordEntity.java](../../src/main/java/com/dlp/infrastructure/persistence/dictionary/entity/DictionaryKeywordEntity.java) ｜ [DictionaryKeywordJpaRepository.java](../../src/main/java/com/dlp/infrastructure/persistence/dictionary/repository/DictionaryKeywordJpaRepository.java) | 充血模型對應 `dlp_dictionary_keyword`（不分大小寫唯一鍵） |
+| 敏感詞典管理 API 與 CQRS 服務 | [DlpDictionaryKeywordController.java](../../src/main/java/com/dlp/presentation/controller/DlpDictionaryKeywordController.java) ｜ [DictionaryKeywordCommandService.java](../../src/main/java/com/dlp/application/service/DictionaryKeywordCommandService.java) | `/api/v1/dlp/dictionary-keywords` 完整 CRUD 與寫入即熱重載 |
+| Aho-Corasick 自動機與無鎖熱重載引擎 | [AhoCorasickDictionaryEngine.java](../../src/main/java/com/dlp/infrastructure/engine/detection/dictionary/AhoCorasickDictionaryEngine.java) | `AtomicReference<DictionarySnapshot>` 支援 `reload()` 原子熱切換 |
+| 適配層協調遮罩引擎與熱重載 | [DictionaryDetectorAdapter.java](../../src/main/java/com/dlp/infrastructure/adapter/DictionaryDetectorAdapter.java) ｜ [DictionaryKeywordReloaderAdapter.java](../../src/main/java/com/dlp/infrastructure/adapter/DictionaryKeywordReloaderAdapter.java) | 統一組裝零明文證據與觸發背景重建自動機 |
+| 掃描管線中依 `CUSTOM_KEYWORD` 開關觸發 | [InspectTextCommandService.java](../../src/main/java/com/dlp/application/service/InspectTextCommandService.java) | 策略勾選 `CUSTOM_KEYWORD` 時併入 L1 掃描匯流 |
+| 引擎單元與資料庫熱重載整合測試 | [AhoCorasickDictionaryEngineTests.java](../../src/test/java/com/dlp/infrastructure/engine/detection/dictionary/AhoCorasickDictionaryEngineTests.java) ｜ [DictionaryKeywordUseCaseTests.java](../../src/test/java/com/dlp/application/service/DictionaryKeywordUseCaseTests.java) | 驗證中英文、最長重疊匹配、熱重載與內建詞刪除保護 |
 
 ### 6.2 核心引擎與適配層解耦實作片段
 

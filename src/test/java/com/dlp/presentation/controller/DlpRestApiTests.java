@@ -3,6 +3,7 @@ package com.dlp.presentation.controller;
 import static org.hamcrest.Matchers.containsString;
 import static org.hamcrest.Matchers.not;
 import static org.hamcrest.Matchers.nullValue;
+import static org.springframework.test.web.servlet.request.MockMvcRequestBuilders.delete;
 import static org.springframework.test.web.servlet.request.MockMvcRequestBuilders.get;
 import static org.springframework.test.web.servlet.request.MockMvcRequestBuilders.multipart;
 import static org.springframework.test.web.servlet.request.MockMvcRequestBuilders.post;
@@ -10,14 +11,19 @@ import static org.springframework.test.web.servlet.request.MockMvcRequestBuilder
 import static org.springframework.test.web.servlet.result.MockMvcResultMatchers.jsonPath;
 import static org.springframework.test.web.servlet.result.MockMvcResultMatchers.status;
 
+import com.dlp.application.port.out.DictionaryKeywordReloaderPort;
+import com.dlp.application.port.out.DictionaryKeywordRepositoryPort;
 import com.dlp.application.port.out.PatternRuleReloaderPort;
 import com.dlp.application.port.out.PatternRuleRepositoryPort;
 import com.dlp.config.config.DlpDefaultPolicyConfig;
 import com.dlp.config.init.DlpSampleDataInitializer;
+import com.dlp.infrastructure.adapter.PolicyRuleRepositoryAdapter;
 import com.dlp.infrastructure.persistence.audit.repository.InspectionAuditJpaRepository;
+import com.dlp.infrastructure.persistence.dictionary.repository.DictionaryKeywordJpaRepository;
 import com.dlp.infrastructure.persistence.finding.repository.InspectionFindingJpaRepository;
 import com.dlp.infrastructure.persistence.patternrule.repository.PatternRuleJpaRepository;
 import com.dlp.infrastructure.persistence.policy.repository.PolicyJpaRepository;
+import com.dlp.infrastructure.persistence.rule.repository.PolicyRuleJpaRepository;
 import java.io.ByteArrayOutputStream;
 import java.io.IOException;
 import java.nio.charset.StandardCharsets;
@@ -65,6 +71,21 @@ class DlpRestApiTests {
     @Autowired
     private PatternRuleReloaderPort patternRuleReloaderPort;
 
+    @Autowired
+    private PolicyRuleJpaRepository policyRuleJpaRepository;
+
+    @Autowired
+    private PolicyRuleRepositoryAdapter policyRuleRepositoryAdapter;
+
+    @Autowired
+    private DictionaryKeywordJpaRepository dictionaryKeywordJpaRepository;
+
+    @Autowired
+    private DictionaryKeywordRepositoryPort dictionaryKeywordRepositoryPort;
+
+    @Autowired
+    private DictionaryKeywordReloaderPort dictionaryKeywordReloaderPort;
+
     @AfterEach
     void tearDown() {
         inspectionFindingJpaRepository.deleteAll();
@@ -76,12 +97,20 @@ class DlpRestApiTests {
         );
         policyJpaRepository.findAll().stream()
                 .filter(p -> !seededIds.contains(p.getPolicyId()))
-                .forEach(p -> policyJpaRepository.deleteById(p.getPolicyId()));
+                .forEach(p -> {
+                    policyRuleJpaRepository.deleteAll(policyRuleJpaRepository.findByPolicyId(p.getPolicyId()));
+                    policyJpaRepository.deleteById(p.getPolicyId());
+                });
+        policyRuleRepositoryAdapter.clearCache();
         patternRuleJpaRepository.findAll().stream()
                 .filter(r -> !r.isBuiltIn()
                         && !DlpSampleDataInitializer.SAMPLE_PATTERN_RULE_IDS.contains(r.getRuleId()))
                 .forEach(r -> patternRuleJpaRepository.deleteById(r.getRuleId()));
         patternRuleReloaderPort.reload(patternRuleRepositoryPort.findAllEnabled());
+        dictionaryKeywordJpaRepository.findAll().stream()
+                .filter(k -> !k.isBuiltIn())
+                .forEach(k -> dictionaryKeywordJpaRepository.deleteById(k.getKeywordId()));
+        dictionaryKeywordReloaderPort.reload(dictionaryKeywordRepositoryPort.findAllEnabled());
     }
 
     /**
@@ -426,6 +455,321 @@ class DlpRestApiTests {
     }
 
     /**
+     * Feature: 策略級規則覆寫管理 REST API（PUT / GET / DELETE）與即時掃描驗證（P3-12）
+     * Scenario: 為自建策略覆寫統編計分使其立即升級為 BLOCK，刪除覆寫後恢復 AUDIT，並驗證 404 錯誤對應
+     *   Given 一套透過 REST API 新建的防護策略
+     *   When 呼叫 PUT / GET / DELETE /api/v1/dlp/policies/{policyId}/rules/{sensitivityType} 並搭配文字掃描驗證
+     *   Then 覆寫期間同一統編文本由 AUDIT 升為 BLOCK，移除覆寫後恢復 AUDIT，重複刪除回傳 404
+     */
+    @Test
+    void shouldManagePolicyRuleOverridesAndApplyInInspectionViaRestApi() throws Exception {
+        String createPolicyBody = """
+                {
+                  "name": "rest-override-test-policy",
+                  "description": "策略覆寫 REST 端對端測試",
+                  "enabled": true,
+                  "enabledTypes": ["TW_UNIFIED_BUSINESS_NO", "EMAIL"],
+                  "auditThreshold": 0.4,
+                  "maskThreshold": 0.7,
+                  "blockThreshold": 0.9,
+                  "defaultAction": "MASK",
+                  "maskingMode": "PARTIAL_MASK"
+                }
+                """;
+        MvcResult policyRes = mockMvc.perform(post("/api/v1/dlp/policies")
+                        .contentType(MediaType.APPLICATION_JSON)
+                        .content(createPolicyBody))
+                .andExpect(status().isCreated())
+                .andReturn();
+        String policyId = extractJsonField(policyRes.getResponse().getContentAsString(), "policyId");
+
+        // 1. PUT 新增覆寫：調高 TW_UNIFIED_BUSINESS_NO 至 0.55 + 0.40 = 0.95 (BLOCK)
+        String upsertBody = """
+                {
+                  "enabled": true,
+                  "baseScore": 0.55,
+                  "validationBoostScore": 0.40,
+                  "contextBoostScore": 0.05,
+                  "contextKeywords": ["報銷單"]
+                }
+                """;
+        mockMvc.perform(put("/api/v1/dlp/policies/{policyId}/rules/{sensitivityType}",
+                        policyId, "TW_UNIFIED_BUSINESS_NO")
+                        .contentType(MediaType.APPLICATION_JSON)
+                        .content(upsertBody))
+                .andExpect(status().isOk())
+                .andExpect(jsonPath("$.policyId").value(policyId))
+                .andExpect(jsonPath("$.sensitivityType").value("TW_UNIFIED_BUSINESS_NO"))
+                .andExpect(jsonPath("$.baseScore").value(0.55));
+
+        // 2. GET 查詢該策略所有覆寫清單
+        mockMvc.perform(get("/api/v1/dlp/policies/{policyId}/rules", policyId))
+                .andExpect(status().isOk())
+                .andExpect(jsonPath("$.totalCount").value(1))
+                .andExpect(jsonPath("$.items[0].sensitivityType").value("TW_UNIFIED_BUSINESS_NO"));
+
+        // 3. 即時呼叫文字掃描 API 驗證升級為 BLOCK
+        String ubnScanPayload = """
+                {
+                  "policyId": "%s",
+                  "channel": "TEXT",
+                  "content": "單據 24536806 確認",
+                  "enableL2AiCheck": false,
+                  "traceId": "api-override-block-01"
+                }
+                """.formatted(policyId);
+        mockMvc.perform(post("/api/v1/dlp/inspections/text")
+                        .contentType(MediaType.APPLICATION_JSON)
+                        .content(ubnScanPayload))
+                .andExpect(status().isOk())
+                .andExpect(jsonPath("$.action").value("BLOCK"))
+                .andExpect(jsonPath("$.highestScore").value(0.95));
+
+        // 4. DELETE 移除覆寫並確認恢復 AUDIT (0.60)
+        mockMvc.perform(delete("/api/v1/dlp/policies/{policyId}/rules/{sensitivityType}",
+                        policyId, "TW_UNIFIED_BUSINESS_NO"))
+                .andExpect(status().isNoContent());
+
+        mockMvc.perform(post("/api/v1/dlp/inspections/text")
+                        .contentType(MediaType.APPLICATION_JSON)
+                        .content(ubnScanPayload))
+                .andExpect(status().isOk())
+                .andExpect(jsonPath("$.action").value("AUDIT"))
+                .andExpect(jsonPath("$.highestScore").value(0.6));
+
+        // 5. 再次刪除不存在的覆寫應回傳 404 DLP_POLICY_RULE_NOT_FOUND
+        mockMvc.perform(delete("/api/v1/dlp/policies/{policyId}/rules/{sensitivityType}",
+                        policyId, "TW_UNIFIED_BUSINESS_NO"))
+                .andExpect(status().isNotFound())
+                .andExpect(jsonPath("$.errorCode").value("DLP_POLICY_RULE_NOT_FOUND"));
+    }
+
+    /**
+     * Feature: 敏感詞典管理 REST API（POST / GET / PUT / DELETE）與無鎖熱重載驗證（P3-12）
+     * Scenario: 透過 HTTP API 新增自訂敏感詞並立即觸發阻斷、更新停用、刪除及驗證 409 / 400 / 404 例外
+     *   Given 系統啟動已預載 10 個內建敏感詞彙
+     *   When 呼叫 POST / GET / PUT / DELETE /api/v1/dlp/dictionary-keywords 並搭配文字掃描驗證
+     *   Then 新增詞彙免重啟立即阻斷、重複詞回 409、刪除內建詞回 400、刪除自訂詞後查無回 404
+     */
+    @Test
+    void shouldManageDictionaryKeywordsAndHotReloadViaRestApi() throws Exception {
+        // 1. 驗證啟動預載 10 個內建詞
+        mockMvc.perform(get("/api/v1/dlp/dictionary-keywords").param("enabledOnly", "true"))
+                .andExpect(status().isOk())
+                .andExpect(jsonPath("$.totalCount").value(10));
+
+        // 2. POST 新增自訂專案代號
+        String createBody = """
+                {
+                  "keyword": "Project-Vega",
+                  "category": "PROJECT_CODE",
+                  "confidenceScore": 0.95,
+                  "description": "機密研發代號",
+                  "enabled": true
+                }
+                """;
+        MvcResult created = mockMvc.perform(post("/api/v1/dlp/dictionary-keywords")
+                        .contentType(MediaType.APPLICATION_JSON)
+                        .content(createBody))
+                .andExpect(status().isCreated())
+                .andExpect(jsonPath("$.keyword").value("Project-Vega"))
+                .andExpect(jsonPath("$.builtIn").value(false))
+                .andReturn();
+        String keywordId = extractJsonField(created.getResponse().getContentAsString(), "keywordId");
+
+        // 3. 不分大小寫重複新增應回傳 409 Conflict
+        String dupBody = """
+                {
+                  "keyword": "project-vega",
+                  "category": "PROJECT_CODE",
+                  "confidenceScore": 0.90,
+                  "description": "重複測試",
+                  "enabled": true
+                }
+                """;
+        mockMvc.perform(post("/api/v1/dlp/dictionary-keywords")
+                        .contentType(MediaType.APPLICATION_JSON)
+                        .content(dupBody))
+                .andExpect(status().isConflict())
+                .andExpect(jsonPath("$.errorCode").value("DLP_DICTIONARY_KEYWORD_CONFLICT"));
+
+        // 4. 單筆查詢與關鍵字檢索
+        mockMvc.perform(get("/api/v1/dlp/dictionary-keywords/{keywordId}", keywordId))
+                .andExpect(status().isOk())
+                .andExpect(jsonPath("$.keyword").value("Project-Vega"));
+
+        mockMvc.perform(get("/api/v1/dlp/dictionary-keywords")
+                        .param("category", "PROJECT_CODE")
+                        .param("keyword", "vega"))
+                .andExpect(status().isOk())
+                .andExpect(jsonPath("$.totalCount").value(1));
+
+        // 建立一套啟用 CUSTOM_KEYWORD 的策略供詞典熱重載驗證
+        String dictPolicyBody = """
+                {
+                  "name": "rest-dictionary-hotreload-policy",
+                  "description": "敏感詞典 REST 熱重載驗證策略",
+                  "enabled": true,
+                  "enabledTypes": ["CUSTOM_KEYWORD"],
+                  "auditThreshold": 0.4,
+                  "maskThreshold": 0.7,
+                  "blockThreshold": 0.9,
+                  "defaultAction": "MASK",
+                  "maskingMode": "PARTIAL_MASK"
+                }
+                """;
+        MvcResult policyRes = mockMvc.perform(post("/api/v1/dlp/policies")
+                        .contentType(MediaType.APPLICATION_JSON)
+                        .content(dictPolicyBody))
+                .andExpect(status().isCreated())
+                .andReturn();
+        String dictPolicyId = extractJsonField(policyRes.getResponse().getContentAsString(), "policyId");
+
+        // 5. 立即透過文字掃描 API 驗證熱重載阻斷生效
+        String scanPayload = """
+                {
+                  "policyId": "%s",
+                  "channel": "TEXT",
+                  "content": "討論 Project-Vega 技術架構與時程",
+                  "enableL2AiCheck": false,
+                  "traceId": "api-dict-hotreload-01"
+                }
+                """.formatted(dictPolicyId);
+        mockMvc.perform(post("/api/v1/dlp/inspections/text")
+                        .contentType(MediaType.APPLICATION_JSON)
+                        .content(scanPayload))
+                .andExpect(status().isOk())
+                .andExpect(jsonPath("$.action").value("BLOCK"))
+                .andExpect(jsonPath("$.highestScore").value(0.95));
+
+        // 6. PUT 停用該自訂詞 → 掃描立即回復 ALLOW
+        String disableBody = """
+                {
+                  "category": "PROJECT_CODE",
+                  "confidenceScore": 0.95,
+                  "description": "停用專案代號",
+                  "enabled": false
+                }
+                """;
+        mockMvc.perform(put("/api/v1/dlp/dictionary-keywords/{keywordId}", keywordId)
+                        .contentType(MediaType.APPLICATION_JSON)
+                        .content(disableBody))
+                .andExpect(status().isOk())
+                .andExpect(jsonPath("$.enabled").value(false));
+
+        mockMvc.perform(post("/api/v1/dlp/inspections/text")
+                        .contentType(MediaType.APPLICATION_JSON)
+                        .content(scanPayload))
+                .andExpect(status().isOk())
+                .andExpect(jsonPath("$.action").value("ALLOW"));
+
+        // 7. DELETE 內建詞應回 400 Bad Request
+        mockMvc.perform(delete("/api/v1/dlp/dictionary-keywords/{keywordId}", "dict-top-secret-zh"))
+                .andExpect(status().isBadRequest())
+                .andExpect(jsonPath("$.errorCode").value("DLP_INVALID_ARGUMENT"));
+
+        // 8. DELETE 自訂詞應回 204，再查回 404
+        mockMvc.perform(delete("/api/v1/dlp/dictionary-keywords/{keywordId}", keywordId))
+                .andExpect(status().isNoContent());
+
+        mockMvc.perform(get("/api/v1/dlp/dictionary-keywords/{keywordId}", keywordId))
+                .andExpect(status().isNotFound())
+                .andExpect(jsonPath("$.errorCode").value("DLP_DICTIONARY_KEYWORD_NOT_FOUND"));
+    }
+
+    /**
+     * Feature: 去敏稽核紀錄檢索與統計 REST API（P3-13）
+     * Scenario: 觸發 MASK 與 BLOCK 掃描事件後，透過分頁列表、單筆詳情與統計端點取得零明文稽核資料並驗證異常回應
+     *   Given 兩筆經由 POST /api/v1/dlp/inspections/text 寫入的 MASK 與 BLOCK 掃描稽核事件
+     *   When 依序呼叫 GET /api/v1/dlp/audits、GET /api/v1/dlp/audits/{inspectionId} 與 GET /api/v1/dlp/audits/statistics
+     *   Then 各端點回傳正確篩選與統計結果、詳情證據不含明文，且不存在 ID 回 404、非法參數回 400
+     */
+    @Test
+    void shouldQueryAuditsDetailsAndStatisticsViaRestApi() throws Exception {
+        // 先產生一筆 MASK 與一筆 BLOCK 稽核紀錄
+        String maskPayload = """
+                {
+                  "channel": "API_PAYLOAD",
+                  "content": "編號 A123456789 完成",
+                  "enableL2AiCheck": false,
+                  "traceId": "api-audit-mask-01"
+                }
+                """;
+        mockMvc.perform(post("/api/v1/dlp/inspections/text")
+                        .contentType(MediaType.APPLICATION_JSON)
+                        .content(maskPayload))
+                .andExpect(status().isOk())
+                .andExpect(jsonPath("$.action").value("MASK"));
+
+        String blockPayload = """
+                {
+                  "channel": "AI_PROMPT",
+                  "content": "身分證字號 A123456789 統編 24536806",
+                  "enableL2AiCheck": false,
+                  "traceId": "api-audit-block-01"
+                }
+                """;
+        MvcResult blockRes = mockMvc.perform(post("/api/v1/dlp/inspections/text")
+                        .contentType(MediaType.APPLICATION_JSON)
+                        .content(blockPayload))
+                .andExpect(status().isOk())
+                .andExpect(jsonPath("$.action").value("BLOCK"))
+                .andReturn();
+        String blockedInspectionId = extractJsonField(blockRes.getResponse().getContentAsString(), "inspectionId");
+
+        // 1. GET /api/v1/dlp/audits 分頁與條件篩選
+        mockMvc.perform(get("/api/v1/dlp/audits")
+                        .param("page", "0")
+                        .param("size", "10"))
+                .andExpect(status().isOk())
+                .andExpect(jsonPath("$.totalCount").value(2))
+                .andExpect(jsonPath("$.items.length()").value(2));
+
+        mockMvc.perform(get("/api/v1/dlp/audits")
+                        .param("traceId", "api-audit-block-01")
+                        .param("action", "BLOCK")
+                        .param("sensitivityType", "TW_UNIFIED_BUSINESS_NO"))
+                .andExpect(status().isOk())
+                .andExpect(jsonPath("$.totalCount").value(1))
+                .andExpect(jsonPath("$.items[0].inspectionId").value(blockedInspectionId));
+
+        // 2. GET /api/v1/dlp/audits/{inspectionId} 單筆詳情含去敏明細（嚴格零明文）
+        mockMvc.perform(get("/api/v1/dlp/audits/{inspectionId}", blockedInspectionId))
+                .andExpect(status().isOk())
+                .andExpect(jsonPath("$.inspectionId").value(blockedInspectionId))
+                .andExpect(jsonPath("$.findingCount").value(2))
+                .andExpect(jsonPath("$.findings.length()").value(2))
+                .andExpect(jsonPath("$.findings[0].maskedSnippet", not(containsString("A123456789"))))
+                .andExpect(jsonPath("$.findings[1].maskedSnippet", not(containsString("24536806"))));
+
+        // 3. GET /api/v1/dlp/audits/statistics 多維度統計
+        mockMvc.perform(get("/api/v1/dlp/audits/statistics"))
+                .andExpect(status().isOk())
+                .andExpect(jsonPath("$.totalAuditCount").value(2))
+                .andExpect(jsonPath("$.totalFindingCount").value(3))
+                .andExpect(jsonPath("$.blockedCount").value(1))
+                .andExpect(jsonPath("$.maskedCount").value(1))
+                .andExpect(jsonPath("$.countByDetector['pattern-re2j']").value(3))
+                .andExpect(jsonPath("$.countBySensitivityType.TW_NATIONAL_ID").value(2))
+                .andExpect(jsonPath("$.countBySensitivityType.TW_UNIFIED_BUSINESS_NO").value(1));
+
+        // 4. 異常分支：查無 ID 回 404、非法列舉與非法時間區間回 400
+        mockMvc.perform(get("/api/v1/dlp/audits/{inspectionId}", "insp-missing-404"))
+                .andExpect(status().isNotFound())
+                .andExpect(jsonPath("$.errorCode").value("DLP_AUDIT_NOT_FOUND"));
+
+        mockMvc.perform(get("/api/v1/dlp/audits")
+                        .param("from", "2026-12-31T00:00:00Z")
+                        .param("to", "2026-01-01T00:00:00Z"))
+                .andExpect(status().isBadRequest())
+                .andExpect(jsonPath("$.errorCode").value("DLP_INVALID_ARGUMENT"));
+
+        mockMvc.perform(get("/api/v1/dlp/audits").param("action", "INVALID_ACTION"))
+                .andExpect(status().isBadRequest())
+                .andExpect(jsonPath("$.errorCode").value("DLP_INVALID_PARAMETER"));
+    }
+
+    /**
      * Feature: OpenAPI 3 規格文件自動產生
      * Scenario: 請求 /v3/api-docs 應回傳完整 OpenAPI 規格 JSON 並涵蓋掃描與策略管理路徑
      *   Given 系統已整合 springdoc-openapi 與 OpenApiConfig 配置
@@ -441,9 +785,18 @@ class DlpRestApiTests {
                 .andExpect(jsonPath("$.paths['/api/v1/dlp/inspections/document'].post").exists())
                 .andExpect(jsonPath("$.paths['/api/v1/dlp/policies'].post").exists())
                 .andExpect(jsonPath("$.paths['/api/v1/dlp/policies/{policyId}'].get").exists())
+                .andExpect(jsonPath("$.paths['/api/v1/dlp/policies/{policyId}/rules'].get").exists())
+                .andExpect(jsonPath("$.paths['/api/v1/dlp/policies/{policyId}/rules/{sensitivityType}'].put").exists())
+                .andExpect(jsonPath("$.paths['/api/v1/dlp/policies/{policyId}/rules/{sensitivityType}'].delete").exists())
                 .andExpect(jsonPath("$.paths['/api/v1/dlp/pattern-rules'].post").exists())
                 .andExpect(jsonPath("$.paths['/api/v1/dlp/pattern-rules/validators'].get").exists())
-                .andExpect(jsonPath("$.paths['/api/v1/dlp/pattern-rules/{ruleId}'].put").exists());
+                .andExpect(jsonPath("$.paths['/api/v1/dlp/pattern-rules/{ruleId}'].put").exists())
+                .andExpect(jsonPath("$.paths['/api/v1/dlp/dictionary-keywords'].post").exists())
+                .andExpect(jsonPath("$.paths['/api/v1/dlp/dictionary-keywords/{keywordId}'].put").exists())
+                .andExpect(jsonPath("$.paths['/api/v1/dlp/dictionary-keywords/{keywordId}'].delete").exists())
+                .andExpect(jsonPath("$.paths['/api/v1/dlp/audits'].get").exists())
+                .andExpect(jsonPath("$.paths['/api/v1/dlp/audits/{inspectionId}'].get").exists())
+                .andExpect(jsonPath("$.paths['/api/v1/dlp/audits/statistics'].get").exists());
     }
 
     private static byte[] createZipBytes(String entryName, String content) throws IOException {
