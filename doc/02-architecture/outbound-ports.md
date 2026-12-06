@@ -169,3 +169,25 @@ flowchart TD
   * 當掃描結果產生告警（`AUDIT`）、遮罩（`MASK`）、委派加密（`DELEGATE_ENCRYPT`）或阻斷（`BLOCK`）時，將風險摘要、追蹤識別碼與已遮罩證據片段落地至日誌、資料庫或企業 SIEM。
 * **邊界與注意事項**：
   * **稽核隱私原則**：禁止在稽核紀錄中保存任何未去敏的原始機敏明文，避免稽核系統本身成為二次外洩破口。
+
+---
+
+## 5. 金融合規視角：不可逆遮蔽 vs 可逆保護與 Port 沿用指引
+
+依據台灣金融業常見合規基準（金管會／銀行公會安控基準、個資法、PCI-DSS、ISO 27001），**「遮蔽（Masking）」原則上應為不可逆**；真正需要**「可復原」**的業務資料則應採用**加密（AES-GCM / FPE）或代幣化（Tokenization）**，且金鑰須由獨立的 KMS / HSM 控管：
+
+### 5.1 Outbound Port 沿用原則（不需額外建立輕量 Outbound Port）
+
+1. **不可逆遮蔽 → 直接沿用 `DataMaskerPort`**：已為單一方法極簡契約，負責日誌、報表、畫面展示、測試資料去識別化與 AI 對話防外洩等**不可逆打碼**場景。
+2. **可逆加密／代幣化 → 直接沿用 `ExternalDataProtectorPort`**：已為單一方法委派契約，未來接入 HashiCorp Vault、企業 KMS 或 Tokenization Gateway 時，僅需實作 `ExternalDataProtectorAdapter` 覆蓋預設 No-op 即可。
+3. **嚴禁於 DLP 新增解密還原 Port（Separation of Duties）**：DLP 僅於外送或寫入路徑單向委派 `protect(...)`；**不在 DLP 內暴露 `decrypt` / `detokenize` 介面**。若高權限業務人員確需調閱明文，應由業務系統直接攜帶使用者憑證向 KMS / Crypto Service 申請解密並留存明文調閱稽核軌跡，避免 DLP 成為可反解所有密文的集中破口。
+
+### 5.2 業務資料遮蔽三種場景與 Inbound Port 選用對照
+
+| 業務存取情境 | 建議作法 | 是否需要新增 Port |
+| :--- | :--- | :--- |
+| **結構化已知欄位遮罩**<br>（如 DB 查出之 `customer.idNo`、`phone`） | 由業務層 DTO／序列化器依權限直接遮蔽（或複用 `DataMaskingEngine.maskSegment`），免進 DLP 掃描管線亦不產生資安外洩稽核噪音 | **不需要** |
+| **非結構化自由文字「純脫敏、不阻斷」**<br>（如工單備註顯示、客服摘要匯出） | 現行 `InspectTextUseCase` 達 `blockThreshold` 會回傳 `BLOCK`（`processedContent = null`）；若需強制打碼且不記外洩告警，可於 `port/in/` 擴充輕量 **`DeidentifyTextUseCase`**，內部複用既有偵測埠與 `DataMaskerPort` | **選配新增 Inbound UseCase**（Outbound Port 維持沿用） |
+| **寫入／交換前需可逆保護（後續須還原）**<br>（如核心入庫欄位加密、跨系統交換） | 透過既有 `InspectTextUseCase` / `InspectDocumentUseCase` 搭配策略 `DELEGATE_ENCRYPT`，經由 `ExternalDataProtectorPort` 委派外部 KMS 處理 | **不需要**（直接沿用 `ExternalDataProtectorPort`） |
+
+> 外部 KMS 批次加密契約、區間合併回填與失敗策略詳見 [external-kms-delegation-design.md](./external-kms-delegation-design.md)。
