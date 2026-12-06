@@ -146,6 +146,20 @@ docker compose -f docker-compose/docker-compose.yml --profile pull-model run --r
    * 當 `DLP_SEMANTIC_FAILURE_STRATEGY=DEGRADE_SKIP`（預設）：送出文本後 Console 記錄 `WARN [DLP-SEMANTIC] ... degrading gracefully`，主流程不拋出 500 錯誤，由 L1 判定回傳結果。
    * 當 `DLP_SEMANTIC_FAILURE_STRATEGY=FAIL_CLOSED_BLOCK`：送出文本立即觸發 **`action: "BLOCK"` (`0.95`)**，`maskedSnippet: "SEMANTIC_CONFIDENTIAL:[L2_UNAVAILABLE]"`。
 
+### 劇本五：檔案上傳整合 L2 語意複檢（PDF / DOCX / TXT / ZIP）
+
+文件掃描端點（`POST /api/v1/dlp/inspections/document`）在 Tika 抽出純文字後會直接複用同一條 L1 + L2 分層管線，只需在 Query Parameter 帶入 `enableL2AiCheck=true` 即可對檔案內容執行語意複檢：
+
+```bash
+curl -X POST "http://localhost:8080/api/v1/dlp/inspections/document?policyId=<SEMANTIC_POLICY_ID>&enableL2AiCheck=true&traceId=p415-doc-01" \
+  -F "file=@contract.pdf"
+```
+
+* **預期結果**：回應包含真實偵測之 `detectedMimeType`（如 `application/pdf`）、命中 `SEMANTIC_CONFIDENTIAL`（`detectorName: "semantic-ollama"`）與精簡零明文 `maskedSnippet`，並寫入去敏稽核紀錄。
+* **檔案情境注意邊界**：
+  * **長文件截斷**：Ollama 語意複檢依 `dlp.semantic.max-input-chars`（預設 `4000` 字元）取前段送審；若關鍵合約條款位於超長文件後半段，請依硬體資源酌情調高該參數。
+  * **純圖片／掃描影像 PDF**：目前尚未掛載 OCR，僅能對含有可選取文字層的文件觸發 L2 語意複檢。
+
 ---
 
 ## 4. 自動化測試回歸指令（內建 Mock Ollama，無需真跑大模型）
@@ -154,7 +168,7 @@ docker compose -f docker-compose/docker-compose.yml --profile pull-model run --r
 # 1. 執行 Ollama 語意複檢（含內建 Mock HTTP Server）與 AI 總開關條件裝配測試
 .\mvnw.cmd test "-Dtest=OllamaSemanticReviewTests,DlpL2AiMasterFlagTests"
 
-# 2. 執行全專案 74 項單元與整合測試回歸
+# 2. 執行全專案 75 項單元與整合測試回歸
 .\mvnw.cmd clean test
 ```
 
@@ -171,3 +185,4 @@ docker compose -f docker-compose/docker-compose.yml --profile pull-model run --r
 - [ ] 命中合約／原始碼／財報等機密語意時產出 `SEMANTIC_CONFIDENTIAL` 且 `maskedSnippet` 全程零明文。
 - [ ] L1 已達阻斷門檻時自動短路略過 L2 語意複檢。
 - [ ] Ollama 異常或逾時時，`DEGRADE_SKIP` 安全降級、`FAIL_CLOSED_BLOCK` 強制阻斷（`0.95`）。
+- [ ] 文件檔案上傳（`POST /api/v1/dlp/inspections/document?enableL2AiCheck=true`）可對 Tika 抽出之文字正常觸發 L2 語意複檢並回傳真實 `detectedMimeType`。

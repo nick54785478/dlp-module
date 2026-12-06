@@ -128,6 +128,13 @@ $env:DLP_NER_MISSING_MODEL_BEHAVIOR = "FAIL_FAST"
 4. **透過 P3-13 稽核統計 API 檢視 `ner-onnx` 來源計數**：
    * 呼叫 **`GET /api/v1/dlp/audits/statistics`** → 確認 `countByDetector.ner-onnx` 與 `countBySensitivityType.PERSON_NAME` / `ADDRESS` 正確累計。
 
+5. **檔案上傳整合 L2 ONNX NER（PDF / DOCX / TXT / ZIP）**：
+   * 文件掃描端點同樣共用同一條分層管線，帶入 `enableL2AiCheck=true` 即可對 Tika 抽出的全文執行滑動視窗 NER 辨識（註：純掃描影像 PDF 尚未掛載 OCR，無法抽出文字者不會觸發 NER）：
+   ```bash
+   curl -X POST "http://localhost:8080/api/v1/dlp/inspections/document?policyId=<NER_POLICY_ID>&enableL2AiCheck=true&traceId=p414-doc-01" \
+     -F "file=@customer-list.pdf"
+   ```
+
 ---
 
 ## 5. 自動化測試回歸指令（無需下載模型檔即可執行）
@@ -136,7 +143,7 @@ $env:DLP_NER_MISSING_MODEL_BEHAVIOR = "FAIL_FAST"
 # 1. 執行 BIO 解碼器、標籤載入器與 ONNX 引擎降級／零明文適配測試
 .\mvnw.cmd test "-Dtest=BioTagDecoderTests,OnnxNerDetectionEngineTests"
 
-# 2. 執行全專案 68 項單元與整合測試回歸
+# 2. 執行全專案 75 項單元與整合測試回歸
 .\mvnw.cmd clean test
 ```
 
