@@ -1,5 +1,6 @@
 package com.dlp.application.service;
 
+import com.dlp.application.assembler.EdmFingerprintDtoAssembler;
 import com.dlp.application.port.in.CreateEdmFingerprintUseCase;
 import com.dlp.application.port.in.DeleteEdmFingerprintUseCase;
 import com.dlp.application.port.in.ImportEdmFingerprintUseCase;
@@ -11,9 +12,12 @@ import com.dlp.application.shared.command.CreateEdmFingerprintCommand;
 import com.dlp.application.shared.command.DeleteEdmFingerprintCommand;
 import com.dlp.application.shared.command.ImportEdmFingerprintCommand;
 import com.dlp.application.shared.command.ImportEdmFingerprintCommand.ImportEdmFingerprintItem;
+import com.dlp.application.shared.command.SaveEdmFingerprintCommand;
 import com.dlp.application.shared.command.UpdateEdmFingerprintCommand;
-import com.dlp.application.shared.dto.EdmFingerprintBatchGottenResult;
+import com.dlp.application.shared.dto.EdmFingerprintCreatedResult;
 import com.dlp.application.shared.dto.EdmFingerprintGottenResult;
+import com.dlp.application.shared.dto.EdmFingerprintImportedResult;
+import com.dlp.application.shared.dto.EdmFingerprintUpdatedResult;
 import com.dlp.application.shared.exception.DuplicateEdmFingerprintException;
 import com.dlp.application.shared.exception.EdmFingerprintNotFoundException;
 import com.dlp.application.shared.vo.EdmFingerprintId;
@@ -44,16 +48,17 @@ import org.springframework.transaction.annotation.Transactional;
 @Service
 @Transactional
 public class EdmFingerprintCommandService
-        implements CreateEdmFingerprintUseCase,
-        ImportEdmFingerprintUseCase,
-        UpdateEdmFingerprintUseCase,
-        DeleteEdmFingerprintUseCase {
+    implements CreateEdmFingerprintUseCase,
+    ImportEdmFingerprintUseCase,
+    UpdateEdmFingerprintUseCase,
+    DeleteEdmFingerprintUseCase {
 
     private static final int MAX_BATCH_IMPORT_SIZE = 5000;
 
     private final EdmFingerprintRepositoryPort repositoryPort;
     private final EdmFingerprintReloaderPort reloaderPort;
     private final EdmFingerprintHasherPort hasherPort;
+    private final EdmFingerprintDtoAssembler dtoAssembler;
 
     /**
      * 建立 EDM 指紋庫寫入端服務。
@@ -61,52 +66,63 @@ public class EdmFingerprintCommandService
      * @param repositoryPort EDM 指紋持久化出站埠
      * @param reloaderPort   EDM 線上快照無鎖熱重載出站埠
      * @param hasherPort     EDM 指紋驗證與加鹽雜湊出站埠
+     * @param dtoAssembler   EDM 指紋應用層資料組裝器
      */
     public EdmFingerprintCommandService(
-            EdmFingerprintRepositoryPort repositoryPort,
-            EdmFingerprintReloaderPort reloaderPort,
-            EdmFingerprintHasherPort hasherPort
+        EdmFingerprintRepositoryPort repositoryPort,
+        EdmFingerprintReloaderPort reloaderPort,
+        EdmFingerprintHasherPort hasherPort,
+        EdmFingerprintDtoAssembler dtoAssembler
     ) {
         this.repositoryPort = Objects.requireNonNull(repositoryPort, "repositoryPort must not be null");
         this.reloaderPort = Objects.requireNonNull(reloaderPort, "reloaderPort must not be null");
         this.hasherPort = Objects.requireNonNull(hasherPort, "hasherPort must not be null");
+        this.dtoAssembler = Objects.requireNonNull(dtoAssembler, "dtoAssembler must not be null");
     }
 
     /**
      * 新增單筆 EDM 指紋並立即觸發 {@code BloomFilter} 無鎖熱重載。
      *
      * @param command 新增指紋命令物件
-     * @return 建立完成之指紋 DTO（不含明文）
+     * @return 建立完成之指紋結果 DTO（不含明文）
      * @throws DuplicateEdmFingerprintException 當相同指紋已存在時拋出
      * @throws IllegalArgumentException         當未提供有效指紋／原值、未開放原值匯入或格式非法時拋出
      */
     @Override
-    public EdmFingerprintGottenResult execute(CreateEdmFingerprintCommand command) {
+    public EdmFingerprintCreatedResult execute(CreateEdmFingerprintCommand command) {
+        // 1. 驗證必要參數並正規化資料集名稱（去空白並統一大寫，避免同資料集因大小寫分裂）
         Objects.requireNonNull(command, "command must not be null");
         String datasetName = requireNonBlank(command.datasetName(), "datasetName").toUpperCase(Locale.ROOT);
+
+        // 2. 解析指紋輸入（嚴守零明文落盤：僅接受 64 碼預雜湊指紋，或於開啟 allow-raw-import 時即刻轉為加鹽 SHA-256 與不可逆去敏提示）
         ResolvedInput resolved = resolveFingerprintInput(
-                command.fingerprintHash(),
-                command.rawValue(),
-                command.maskedHint()
+            command.fingerprintHash(),
+            command.rawValue(),
+            command.maskedHint()
         );
+
+        // 3. 檢查指紋唯一性，防止重複寫入相同指紋（衝突時拋出領域/應用例外，由表現層映射為 HTTP 409）
         if (repositoryPort.existsByFingerprintHash(resolved.fingerprintHash())) {
             throw new DuplicateEdmFingerprintException(resolved.fingerprintHash());
         }
 
-        EdmFingerprintGottenResult toSave = new EdmFingerprintGottenResult(
-                new EdmFingerprintId("edm-" + UUID.randomUUID()),
-                resolved.fingerprintHash(),
-                datasetName,
-                normalizeOptional(command.externalRefId()),
-                resolved.maskedHint(),
-                normalizeDescription(command.description()),
-                false,
-                command.enabled(),
-                Instant.now()
+        // 4. 組裝待落盤之指紋寫入命令（配發 edm-UUID 識別碼，builtIn=false 表示使用者透過 API 自建，可於後續刪除）
+        SaveEdmFingerprintCommand toSave = new SaveEdmFingerprintCommand(
+            new EdmFingerprintId("edm-" + UUID.randomUUID()),
+            resolved.fingerprintHash(),
+            datasetName,
+            normalizeOptional(command.externalRefId()),
+            resolved.maskedHint(),
+            normalizeDescription(command.description()),
+            false,
+            command.enabled(),
+            Instant.now()
         );
-        EdmFingerprintGottenResult saved = repositoryPort.save(toSave);
+
+        // 5. 寫入資料庫持久化，並以最新啟用清單觸發線上 BloomFilter 無鎖原子熱重載（免重啟即刻生效）
+        repositoryPort.save(toSave);
         reloaderPort.reload(repositoryPort.findAllEnabled());
-        return saved;
+        return dtoAssembler.toCreatedResult(toSave);
     }
 
     /**
@@ -118,7 +134,8 @@ public class EdmFingerprintCommandService
      * @throws IllegalArgumentException         當批次清單為空、超量或條目格式不合法時拋出
      */
     @Override
-    public EdmFingerprintBatchGottenResult execute(ImportEdmFingerprintCommand command) {
+    public EdmFingerprintImportedResult execute(ImportEdmFingerprintCommand command) {
+        // 1. 驗證必要參數、正規化資料集名稱，並檢查批次筆數下限（非空）與上限（防單次交易過大）
         Objects.requireNonNull(command, "command must not be null");
         String datasetName = requireNonBlank(command.datasetName(), "datasetName").toUpperCase(Locale.ROOT);
         List<ImportEdmFingerprintItem> items = command.items();
@@ -129,40 +146,45 @@ public class EdmFingerprintCommandService
             throw new IllegalArgumentException("Batch import size exceeds maximum limit: " + MAX_BATCH_IMPORT_SIZE);
         }
 
+        // 2. 初始化整批共用的建立時間與去重追蹤結構（seenInBatch 用於攔截同一請求內的重複指紋）
         Instant now = Instant.now();
         Set<String> seenInBatch = new HashSet<>();
-        List<EdmFingerprintGottenResult> toInsert = new ArrayList<>();
+        List<SaveEdmFingerprintCommand> toInsert = new ArrayList<>();
         int skippedDuplicates = 0;
 
+        // 3. 逐筆解析指紋（嚴守零明文）並比對「批內重複」與「資料庫既有重複」
         for (ImportEdmFingerprintItem item : items) {
             Objects.requireNonNull(item, "batch item must not be null");
             ResolvedInput resolved = resolveFingerprintInput(
-                    item.fingerprintHash(),
-                    item.rawValue(),
-                    item.maskedHint()
+                item.fingerprintHash(),
+                item.rawValue(),
+                item.maskedHint()
             );
             String hash = resolved.fingerprintHash();
             boolean duplicated = !seenInBatch.add(hash) || repositoryPort.existsByFingerprintHash(hash);
             if (duplicated) {
+                // 若要求嚴格不允許重複，立即拋出例外使整批 @Transactional 回滾（HTTP 409）
                 if (!command.skipDuplicates()) {
                     throw new DuplicateEdmFingerprintException(hash);
                 }
                 skippedDuplicates++;
                 continue;
             }
-            toInsert.add(new EdmFingerprintGottenResult(
-                    new EdmFingerprintId("edm-" + UUID.randomUUID()),
-                    hash,
-                    datasetName,
-                    normalizeOptional(item.externalRefId()),
-                    resolved.maskedHint(),
-                    normalizeDescription(item.description()),
-                    false,
-                    command.enabled(),
-                    now
+            // 組裝待落盤之自建指紋寫入命令（builtIn=false，僅含不可逆指紋與去敏資訊）
+            toInsert.add(new SaveEdmFingerprintCommand(
+                new EdmFingerprintId("edm-" + UUID.randomUUID()),
+                hash,
+                datasetName,
+                normalizeOptional(item.externalRefId()),
+                resolved.maskedHint(),
+                normalizeDescription(item.description()),
+                false,
+                command.enabled(),
+                now
             ));
         }
 
+        // 4. 整批寫入資料庫，並僅於確有新增條目時觸發「單次」BloomFilter 無鎖原子熱重載
         if (!toInsert.isEmpty()) {
             repositoryPort.saveAll(toInsert);
         }
@@ -170,11 +192,13 @@ public class EdmFingerprintCommandService
         if (!toInsert.isEmpty()) {
             reloaderPort.reload(active);
         }
-        return new EdmFingerprintBatchGottenResult(
-                datasetName,
-                toInsert.size(),
-                skippedDuplicates,
-                active.size()
+
+        // 5. 回傳批次統計結果（實際新增數、略過重複數與目前線上啟用指紋總數）
+        return dtoAssembler.toImportedResult(
+            datasetName,
+            toInsert.size(),
+            skippedDuplicates,
+            active.size()
         );
     }
 
@@ -182,33 +206,33 @@ public class EdmFingerprintCommandService
      * 更新既有 EDM 指紋之資料集分類、外部識別鍵、去敏提示、備註與啟停狀態並立即熱重載。
      *
      * @param command 更新指紋命令物件
-     * @return 更新完成之指紋 DTO
+     * @return 更新完成之指紋結果 DTO
      * @throws EdmFingerprintNotFoundException 當查無指定識別碼時拋出
      */
     @Override
-    public EdmFingerprintGottenResult execute(UpdateEdmFingerprintCommand command) {
+    public EdmFingerprintUpdatedResult execute(UpdateEdmFingerprintCommand command) {
         Objects.requireNonNull(command, "command must not be null");
         Objects.requireNonNull(command.fingerprintId(), "fingerprintId must not be null");
         String datasetName = requireNonBlank(command.datasetName(), "datasetName").toUpperCase(Locale.ROOT);
 
         EdmFingerprintGottenResult existing = repositoryPort.findById(command.fingerprintId())
-                .orElseThrow(() -> new EdmFingerprintNotFoundException(
-                        "EDM fingerprint not found: " + command.fingerprintId().value()));
+            .orElseThrow(() -> new EdmFingerprintNotFoundException(
+                "EDM fingerprint not found: " + command.fingerprintId().value()));
 
-        EdmFingerprintGottenResult toUpdate = new EdmFingerprintGottenResult(
-                existing.fingerprintId(),
-                existing.fingerprintHash(),
-                datasetName,
-                normalizeOptional(command.externalRefId()),
-                normalizeOptional(command.maskedHint()),
-                normalizeDescription(command.description()),
-                existing.builtIn(),
-                command.enabled(),
-                Instant.now()
+        SaveEdmFingerprintCommand toUpdate = new SaveEdmFingerprintCommand(
+            existing.fingerprintId(),
+            existing.fingerprintHash(),
+            datasetName,
+            normalizeOptional(command.externalRefId()),
+            normalizeOptional(command.maskedHint()),
+            normalizeDescription(command.description()),
+            existing.builtIn(),
+            command.enabled(),
+            Instant.now()
         );
-        EdmFingerprintGottenResult updated = repositoryPort.save(toUpdate);
+        repositoryPort.save(toUpdate);
         reloaderPort.reload(repositoryPort.findAllEnabled());
-        return updated;
+        return dtoAssembler.toUpdatedResult(toUpdate);
     }
 
     /**
@@ -224,13 +248,13 @@ public class EdmFingerprintCommandService
         Objects.requireNonNull(command.fingerprintId(), "fingerprintId must not be null");
 
         EdmFingerprintGottenResult existing = repositoryPort.findById(command.fingerprintId())
-                .orElseThrow(() -> new EdmFingerprintNotFoundException(
-                        "EDM fingerprint not found: " + command.fingerprintId().value()));
+            .orElseThrow(() -> new EdmFingerprintNotFoundException(
+                "EDM fingerprint not found: " + command.fingerprintId().value()));
 
         if (existing.builtIn()) {
             throw new IllegalArgumentException(
-                    "Built-in EDM fingerprint cannot be deleted; disable it via PUT instead: "
-                            + existing.fingerprintId().value());
+                "Built-in EDM fingerprint cannot be deleted; disable it via PUT instead: "
+                    + existing.fingerprintId().value());
         }
 
         repositoryPort.deleteById(existing.fingerprintId());
@@ -242,7 +266,7 @@ public class EdmFingerprintCommandService
         boolean hasRaw = rawValue != null && !rawValue.isBlank();
         if (hasHash == hasRaw) {
             throw new IllegalArgumentException(
-                    "Provide exactly one of 'fingerprintHash' or 'rawValue'");
+                "Provide exactly one of 'fingerprintHash' or 'rawValue'");
         }
         if (hasHash) {
             String normalizedHash = hasherPort.normalizePrehashed(fingerprintHash);
@@ -250,7 +274,7 @@ public class EdmFingerprintCommandService
         }
         if (!hasherPort.isRawImportAllowed()) {
             throw new IllegalArgumentException(
-                    "Raw value EDM import is disabled (dlp.edm.allow-raw-import=false); supply 64-hex 'fingerprintHash' instead");
+                "Raw value EDM import is disabled (dlp.edm.allow-raw-import=false); supply 64-hex 'fingerprintHash' instead");
         }
         String computedHash = hasherPort.hashRawValue(rawValue);
         String hint = normalizeOptional(requestedHint);

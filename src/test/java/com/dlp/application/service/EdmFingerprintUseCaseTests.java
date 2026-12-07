@@ -20,10 +20,11 @@ import com.dlp.application.shared.command.ImportEdmFingerprintCommand;
 import com.dlp.application.shared.command.ImportEdmFingerprintCommand.ImportEdmFingerprintItem;
 import com.dlp.application.shared.command.InspectTextCommand;
 import com.dlp.application.shared.command.UpdateEdmFingerprintCommand;
-import com.dlp.application.shared.dto.EdmFingerprintBatchGottenResult;
-import com.dlp.application.shared.dto.EdmFingerprintGottenResult;
-import com.dlp.application.shared.dto.InspectionGottenResult;
-import com.dlp.application.shared.dto.PolicyGottenResult;
+import com.dlp.application.shared.dto.EdmFingerprintCreatedResult;
+import com.dlp.application.shared.dto.EdmFingerprintImportedResult;
+import com.dlp.application.shared.dto.EdmFingerprintUpdatedResult;
+import com.dlp.application.shared.dto.PolicyCreatedResult;
+import com.dlp.application.shared.dto.TextInspectedResult;
 import com.dlp.application.shared.exception.DuplicateEdmFingerprintException;
 import com.dlp.application.shared.exception.EdmFingerprintNotFoundException;
 import com.dlp.application.shared.query.GetEdmFingerprintQuery;
@@ -141,11 +142,11 @@ class EdmFingerprintUseCaseTests {
                 rawCode, edmProperties.getSalt(), edmProperties.isStripSeparators());
 
         // 1. 新增前應放行
-        InspectionGottenResult beforeCreate = inspectWithPolicy(edmPolicyId, "案號 " + rawCode);
+        TextInspectedResult beforeCreate = inspectWithPolicy(edmPolicyId, "案號 " + rawCode);
         assertThat(beforeCreate.action()).isEqualTo(DispositionAction.ALLOW);
 
         // 2. 新增預先雜湊指紋 → 無鎖熱重載即刻阻斷
-        EdmFingerprintGottenResult created = createUseCase.execute(new CreateEdmFingerprintCommand(
+        EdmFingerprintCreatedResult created = createUseCase.execute(new CreateEdmFingerprintCommand(
                 prehashed,
                 null,
                 "vip_customers",
@@ -160,7 +161,7 @@ class EdmFingerprintUseCaseTests {
         assertThat(created.builtIn()).isFalse();
         assertThat(edmEngine.indexedRecordCount()).isEqualTo(2);
 
-        InspectionGottenResult afterCreate = inspectWithPolicy(edmPolicyId, "即將匯出案號 " + rawCode);
+        TextInspectedResult afterCreate = inspectWithPolicy(edmPolicyId, "即將匯出案號 " + rawCode);
         assertThat(afterCreate.action()).isEqualTo(DispositionAction.BLOCK);
         assertThat(afterCreate.highestScore()).isEqualTo(0.95);
 
@@ -170,7 +171,7 @@ class EdmFingerprintUseCaseTests {
         assertThat(fetched.maskedHint()).isEqualTo("VIP****901");
 
         // 4. 更新停用 → 立即自線上 BloomFilter 移除
-        EdmFingerprintGottenResult disabled = updateUseCase.execute(new UpdateEdmFingerprintCommand(
+        EdmFingerprintUpdatedResult disabled = updateUseCase.execute(new UpdateEdmFingerprintCommand(
                 created.fingerprintId(),
                 "VIP_CUSTOMERS",
                 "CRM-VIP-9901",
@@ -206,7 +207,7 @@ class EdmFingerprintUseCaseTests {
                 .hasMessageContaining("allow-raw-import=false");
 
         edmProperties.setAllowRawImport(true);
-        EdmFingerprintGottenResult created = createUseCase.execute(new CreateEdmFingerprintCommand(
+        EdmFingerprintCreatedResult created = createUseCase.execute(new CreateEdmFingerprintCommand(
                 null, secretCode, "VIP_CUSTOMERS", "CRM-RAW-01", null, "開啟原值即時雜湊匯入", true));
         createdFingerprintIds.add(created.fingerprintId().value());
 
@@ -216,7 +217,7 @@ class EdmFingerprintUseCaseTests {
         assertThat(persisted.getDescription()).doesNotContain(secretCode);
 
         PolicyId edmPolicyId = createEdmEnabledPolicy("bl10-raw-import-policy");
-        InspectionGottenResult scanResult = inspectWithPolicy(edmPolicyId, "外送代碼：" + secretCode);
+        TextInspectedResult scanResult = inspectWithPolicy(edmPolicyId, "外送代碼：" + secretCode);
         assertThat(scanResult.action()).isEqualTo(DispositionAction.BLOCK);
         assertThat(scanResult.findings().get(0).detectorName()).isEqualTo("edm-bloom-filter");
     }
@@ -235,7 +236,7 @@ class EdmFingerprintUseCaseTests {
         String hash2 = EdmTokenNormalizer.fingerprintRaw(
                 "BATCH-VIP-0002", edmProperties.getSalt(), edmProperties.isStripSeparators());
 
-        EdmFingerprintBatchGottenResult batchResult = importUseCase.execute(new ImportEdmFingerprintCommand(
+        EdmFingerprintImportedResult batchResult = importUseCase.execute(new ImportEdmFingerprintCommand(
                 "executive_batch",
                 List.of(
                         new ImportEdmFingerprintItem(hash1, null, "EXT-B1", "BAT****001", "批次測試一"),
@@ -281,7 +282,7 @@ class EdmFingerprintUseCaseTests {
     }
 
     private PolicyId createEdmEnabledPolicy(String policyName) {
-        PolicyGottenResult policy = createPolicyUseCase.execute(new CreatePolicyCommand(
+        PolicyCreatedResult policy = createPolicyUseCase.execute(new CreatePolicyCommand(
                 policyName,
                 "BL-10 EDM DB 熱重載驗證策略",
                 true,
@@ -294,7 +295,7 @@ class EdmFingerprintUseCaseTests {
         return policy.policyId();
     }
 
-    private InspectionGottenResult inspectWithPolicy(PolicyId policyId, String content) {
+    private TextInspectedResult inspectWithPolicy(PolicyId policyId, String content) {
         return inspectTextUseCase.execute(new InspectTextCommand(
                 policyId,
                 ContentChannel.API_PAYLOAD,

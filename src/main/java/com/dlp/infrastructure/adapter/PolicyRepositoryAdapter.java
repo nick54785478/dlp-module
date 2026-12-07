@@ -1,6 +1,7 @@
 package com.dlp.infrastructure.adapter;
 
 import com.dlp.application.port.out.PolicyRepositoryPort;
+import com.dlp.application.shared.command.SavePolicyCommand;
 import com.dlp.application.shared.dto.PolicyGottenResult;
 import com.dlp.application.shared.dto.PolicySearchedResult;
 import com.dlp.application.shared.query.ListPolicyQuery;
@@ -44,36 +45,34 @@ public class PolicyRepositoryAdapter implements PolicyRepositoryPort {
     /**
      * 儲存或更新一筆防護策略；若識別碼已存在則透過充血行為方法執行更新以保留既有預設旗標與建立時間。
      *
-     * @param policy 待儲存的防護策略資料載體
-     * @return 持久化完成後的防護策略資料載體
+     * @param command 待儲存的防護策略寫入命令
      */
     @Override
-    public PolicyGottenResult save(PolicyGottenResult policy) {
-        Objects.requireNonNull(policy, "policy must not be null");
-        Instant timestamp = policy.updatedAt() == null ? Instant.now() : policy.updatedAt();
-        List<String> typeNames = policy.enabledTypes() == null
+    public void save(SavePolicyCommand command) {
+        Objects.requireNonNull(command, "command must not be null");
+        Instant timestamp = command.updatedAt() == null ? Instant.now() : command.updatedAt();
+        List<String> typeNames = command.enabledTypes() == null
                 ? List.of()
-                : policy.enabledTypes().stream().map(Enum::name).toList();
+                : command.enabledTypes().stream().map(Enum::name).toList();
 
-        PolicyEntity entity = policyJpaRepository.findById(policy.policyId().value())
-                .map(existing -> updateExisting(existing, policy, typeNames, timestamp))
+        PolicyEntity entity = policyJpaRepository.findById(command.policyId().value())
+                .map(existing -> updateExisting(existing, command, typeNames, timestamp))
                 .orElseGet(() -> PolicyEntity.create(
-                        policy.policyId().value(),
-                        policy.name(),
-                        policy.description(),
-                        policy.enabled(),
+                        command.policyId().value(),
+                        command.name(),
+                        command.description(),
+                        command.enabled(),
                         false,
                         typeNames,
-                        policy.riskThreshold().auditThreshold(),
-                        policy.riskThreshold().maskThreshold(),
-                        policy.riskThreshold().blockThreshold(),
-                        policy.defaultAction().name(),
-                        policy.maskingMode().name(),
+                        command.riskThreshold().auditThreshold(),
+                        command.riskThreshold().maskThreshold(),
+                        command.riskThreshold().blockThreshold(),
+                        command.defaultAction().name(),
+                        command.maskingMode().name(),
                         timestamp
                 ));
 
-        PolicyEntity saved = policyJpaRepository.saveAndFlush(entity);
-        return toResult(saved);
+        policyJpaRepository.saveAndFlush(entity);
     }
 
     /**
@@ -138,22 +137,22 @@ public class PolicyRepositoryAdapter implements PolicyRepositoryPort {
 
     private PolicyEntity updateExisting(
             PolicyEntity existing,
-            PolicyGottenResult policy,
+            SavePolicyCommand command,
             List<String> typeNames,
             Instant timestamp
     ) {
         existing.updateConfiguration(
-                policy.name(),
-                policy.description(),
+                command.name(),
+                command.description(),
                 typeNames,
-                policy.riskThreshold().auditThreshold(),
-                policy.riskThreshold().maskThreshold(),
-                policy.riskThreshold().blockThreshold(),
-                policy.defaultAction().name(),
-                policy.maskingMode().name(),
+                command.riskThreshold().auditThreshold(),
+                command.riskThreshold().maskThreshold(),
+                command.riskThreshold().blockThreshold(),
+                command.defaultAction().name(),
+                command.maskingMode().name(),
                 timestamp
         );
-        if (policy.enabled()) {
+        if (command.enabled()) {
             existing.enable(timestamp);
         } else {
             existing.disable(timestamp);

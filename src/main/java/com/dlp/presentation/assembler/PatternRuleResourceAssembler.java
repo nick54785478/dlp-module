@@ -2,7 +2,8 @@ package com.dlp.presentation.assembler;
 
 import com.dlp.application.shared.command.CreatePatternRuleCommand;
 import com.dlp.application.shared.command.UpdatePatternRuleCommand;
-import com.dlp.application.shared.dto.PatternRuleGottenResult;
+import com.dlp.application.shared.dto.PatternRuleCreatedResult;
+import com.dlp.application.shared.dto.PatternRuleUpdatedResult;
 import com.dlp.application.shared.vo.RuleId;
 import com.dlp.application.shared.view.PatternRuleGottenView;
 import com.dlp.application.shared.view.PatternRuleSearchedView;
@@ -76,7 +77,7 @@ public class PatternRuleResourceAssembler {
     /**
      * 將建立完成的正則規則 DTO 轉換為回應載體。
      */
-    public PatternRuleCreatedResource toCreatedResource(PatternRuleGottenResult result) {
+    public PatternRuleCreatedResource toCreatedResource(PatternRuleCreatedResult result) {
         Objects.requireNonNull(result, "result must not be null");
         return new PatternRuleCreatedResource(
                 result.ruleId().value(),
@@ -100,7 +101,7 @@ public class PatternRuleResourceAssembler {
     /**
      * 將更新完成的正則規則 DTO 轉換為回應載體。
      */
-    public PatternRuleUpdatedResource toUpdatedResource(PatternRuleGottenResult result) {
+    public PatternRuleUpdatedResource toUpdatedResource(PatternRuleUpdatedResult result) {
         Objects.requireNonNull(result, "result must not be null");
         return new PatternRuleUpdatedResource(
                 result.ruleId().value(),

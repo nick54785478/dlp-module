@@ -1,5 +1,6 @@
 package com.dlp.application.port.out;
 
+import com.dlp.application.shared.command.SavePolicyCommand;
 import com.dlp.application.shared.dto.PolicyGottenResult;
 import com.dlp.application.shared.dto.PolicySearchedResult;
 import com.dlp.application.shared.query.ListPolicyQuery;
@@ -17,10 +18,9 @@ public interface PolicyRepositoryPort {
     /**
      * 儲存或更新一筆 DLP 防護策略資料。
      *
-     * @param policy 待儲存的防護策略資料載體
-     * @return 儲存完成後的防護策略資料載體
+     * @param command 待儲存的防護策略寫入命令
      */
-    PolicyGottenResult save(PolicyGottenResult policy);
+    void save(SavePolicyCommand command);
 
     /**
      * 依策略識別碼查詢單一防護策略。

@@ -1,7 +1,7 @@
 package com.dlp.application.port.in;
 
 import com.dlp.application.shared.command.InspectDocumentCommand;
-import com.dlp.application.shared.dto.InspectionGottenResult;
+import com.dlp.application.shared.dto.DocumentInspectedResult;
 
 /**
  * 文件檔案機敏資料掃描入站埠（Inbound Port / Use Case）。
@@ -17,5 +17,5 @@ public interface InspectDocumentUseCase {
      * @param command 文件掃描命令，包含檔案原始位元組、檔名、管道與策略識別資訊
      * @return 掃描檢查結果 DTO，包含真實 MIME 類型、最終處置動作與命中明細
      */
-    InspectionGottenResult execute(InspectDocumentCommand command);
+    DocumentInspectedResult execute(InspectDocumentCommand command);
 }

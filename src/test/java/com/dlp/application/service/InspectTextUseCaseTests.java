@@ -7,8 +7,8 @@ import com.dlp.application.port.in.CreatePolicyUseCase;
 import com.dlp.application.port.in.InspectTextUseCase;
 import com.dlp.application.shared.command.CreatePolicyCommand;
 import com.dlp.application.shared.command.InspectTextCommand;
-import com.dlp.application.shared.dto.InspectionGottenResult;
-import com.dlp.application.shared.dto.PolicyGottenResult;
+import com.dlp.application.shared.dto.PolicyCreatedResult;
+import com.dlp.application.shared.dto.TextInspectedResult;
 import com.dlp.application.shared.exception.PolicyNotFoundException;
 import com.dlp.application.shared.vo.ContentChannel;
 import com.dlp.application.shared.vo.DispositionAction;
@@ -96,7 +96,7 @@ class InspectTextUseCaseTests {
     void shouldAllowCleanTextWithoutRecordingAudit() {
         String cleanText = "明天下午兩點在會議室討論第三季產品路線圖。";
 
-        InspectionGottenResult result = inspectTextUseCase.execute(new InspectTextCommand(
+        TextInspectedResult result = inspectTextUseCase.execute(new InspectTextCommand(
                 null,
                 ContentChannel.TEXT,
                 cleanText,
@@ -122,7 +122,7 @@ class InspectTextUseCaseTests {
     void shouldAuditMediumConfidenceFindingAndKeepOriginalContent() {
         String text = "單據號碼 24536806 已入帳";
 
-        InspectionGottenResult result = inspectTextUseCase.execute(new InspectTextCommand(
+        TextInspectedResult result = inspectTextUseCase.execute(new InspectTextCommand(
                 null,
                 ContentChannel.API_PAYLOAD,
                 text,
@@ -150,7 +150,7 @@ class InspectTextUseCaseTests {
     void shouldMaskSensitiveIdAndPersistZeroPlaintextAudit() {
         String text = "人員編號 A123456789 已核發通行證";
 
-        InspectionGottenResult result = inspectTextUseCase.execute(new InspectTextCommand(
+        TextInspectedResult result = inspectTextUseCase.execute(new InspectTextCommand(
                 null,
                 ContentChannel.API_PAYLOAD,
                 text,
@@ -181,7 +181,7 @@ class InspectTextUseCaseTests {
     void shouldBlockHighRiskSensitiveTextAndRecordBlockedAudit() {
         String text = "請將客戶身分證字號：A123456789 寄至外部信箱";
 
-        InspectionGottenResult result = inspectTextUseCase.execute(new InspectTextCommand(
+        TextInspectedResult result = inspectTextUseCase.execute(new InspectTextCommand(
                 null,
                 ContentChannel.AI_PROMPT,
                 text,
@@ -215,7 +215,7 @@ class InspectTextUseCaseTests {
                 "trace-missing-001"
         ))).isInstanceOf(PolicyNotFoundException.class);
 
-        PolicyGottenResult disabledPolicy = createPolicyUseCase.execute(new CreatePolicyCommand(
+        PolicyCreatedResult disabledPolicy = createPolicyUseCase.execute(new CreatePolicyCommand(
                 "disabled-test-policy",
                 "停用測試策略",
                 false,
@@ -225,7 +225,7 @@ class InspectTextUseCaseTests {
                 MaskingMode.FULL_REDACT
         ));
 
-        InspectionGottenResult result = inspectTextUseCase.execute(new InspectTextCommand(
+        TextInspectedResult result = inspectTextUseCase.execute(new InspectTextCommand(
                 disabledPolicy.policyId(),
                 ContentChannel.TEXT,
                 "身分證 A123456789",
@@ -246,7 +246,7 @@ class InspectTextUseCaseTests {
      */
     @Test
     void shouldDetectCustomKeywordsViaAhoCorasickAdapter() {
-        PolicyGottenResult dictPolicy = createPolicyUseCase.execute(new CreatePolicyCommand(
+        PolicyCreatedResult dictPolicy = createPolicyUseCase.execute(new CreatePolicyCommand(
                 "text-dictionary-policy",
                 "純文字敏感詞典測試策略",
                 true,
@@ -256,7 +256,7 @@ class InspectTextUseCaseTests {
                 MaskingMode.PARTIAL_MASK
         ));
 
-        InspectionGottenResult maskedResult = inspectTextUseCase.execute(new InspectTextCommand(
+        TextInspectedResult maskedResult = inspectTextUseCase.execute(new InspectTextCommand(
                 dictPolicy.policyId(),
                 ContentChannel.TEXT,
                 "本報表標註僅供內部使用，請妥善保存。",
@@ -269,7 +269,7 @@ class InspectTextUseCaseTests {
         assertThat(maskedResult.processedContent()).doesNotContain("僅供內部使用");
         assertThat(maskedResult.findings().get(0).detectorName()).isEqualTo("dictionary-aho-corasick");
 
-        InspectionGottenResult blockedResult = inspectTextUseCase.execute(new InspectTextCommand(
+        TextInspectedResult blockedResult = inspectTextUseCase.execute(new InspectTextCommand(
                 dictPolicy.policyId(),
                 ContentChannel.AI_PROMPT,
                 "請摘要這份極機密併購草案。",
@@ -294,7 +294,7 @@ class InspectTextUseCaseTests {
         bloomFilterEdmEngine.reload(List.of(), List.of("A123456789"));
 
         String text = "人員編號 A123456789 已核發";
-        InspectionGottenResult defaultResult = inspectTextUseCase.execute(new InspectTextCommand(
+        TextInspectedResult defaultResult = inspectTextUseCase.execute(new InspectTextCommand(
                 null,
                 ContentChannel.TEXT,
                 text,
@@ -304,7 +304,7 @@ class InspectTextUseCaseTests {
         assertThat(defaultResult.action()).isEqualTo(DispositionAction.MASK);
         assertThat(defaultResult.highestScore()).isEqualTo(0.8);
 
-        PolicyGottenResult edmPolicy = createPolicyUseCase.execute(new CreatePolicyCommand(
+        PolicyCreatedResult edmPolicy = createPolicyUseCase.execute(new CreatePolicyCommand(
                 "text-edm-vip-policy",
                 "VIP 精準名單防護策略",
                 true,
@@ -314,7 +314,7 @@ class InspectTextUseCaseTests {
                 MaskingMode.PARTIAL_MASK
         ));
 
-        InspectionGottenResult edmResult = inspectTextUseCase.execute(new InspectTextCommand(
+        TextInspectedResult edmResult = inspectTextUseCase.execute(new InspectTextCommand(
                 edmPolicy.policyId(),
                 ContentChannel.AI_PROMPT,
                 text,

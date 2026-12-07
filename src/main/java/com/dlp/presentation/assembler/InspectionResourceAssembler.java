@@ -3,7 +3,8 @@ package com.dlp.presentation.assembler;
 import com.dlp.application.shared.command.InspectDocumentCommand;
 import com.dlp.application.shared.command.InspectTextCommand;
 import com.dlp.application.shared.dto.DetectionFindingGottenResult;
-import com.dlp.application.shared.dto.InspectionGottenResult;
+import com.dlp.application.shared.dto.DocumentInspectedResult;
+import com.dlp.application.shared.dto.TextInspectedResult;
 import com.dlp.application.shared.vo.ContentChannel;
 import com.dlp.application.shared.vo.PolicyId;
 import com.dlp.presentation.resource.in.InspectTextResource;
@@ -18,7 +19,7 @@ import org.springframework.stereotype.Component;
  * 掃描表現層防腐組裝器（Anti-Corruption Layer Assembler）。
  * <p>
  * 負責將外部請求載體 {@link InspectTextResource} 轉為應用層命令 {@link InspectTextCommand}，
- * 並將掃描結果 DTO {@link InspectionGottenResult} 組裝為回應載體 {@link TextInspectedResource}。
+ * 並將掃描結果 DTO（{@link TextInspectedResult}、{@link DocumentInspectedResult}）組裝為對外回應載體。
  */
 @Component
 public class InspectionResourceAssembler {
@@ -77,12 +78,12 @@ public class InspectionResourceAssembler {
     }
 
     /**
-     * 將掃描執行結果 DTO 轉換為純文字掃描對外回應載體。
+     * 將純文字掃描完成結果 DTO 轉換為對外回應載體。
      *
-     * @param result 掃描執行結果 DTO
+     * @param result 純文字掃描完成結果 DTO
      * @return 純文字掃描回應載體
      */
-    public TextInspectedResource toInspectedResource(InspectionGottenResult result) {
+    public TextInspectedResource toInspectedResource(TextInspectedResult result) {
         Objects.requireNonNull(result, "result must not be null");
         List<FindingDetectedResource> findingResources = result.findings().stream()
                 .map(this::toFindingResource)
@@ -99,20 +100,19 @@ public class InspectionResourceAssembler {
     }
 
     /**
-     * 將掃描執行結果 DTO 轉換為文件檔案掃描對外回應載體。
+     * 將文件檔案掃描完成結果 DTO 轉換為對外回應載體。
      *
-     * @param fileName 上傳之原始檔案名稱
-     * @param result   掃描執行結果 DTO
+     * @param result 文件檔案掃描完成結果 DTO
      * @return 文件檔案掃描回應載體
      */
-    public DocumentInspectedResource toDocumentInspectedResource(String fileName, InspectionGottenResult result) {
+    public DocumentInspectedResource toDocumentInspectedResource(DocumentInspectedResult result) {
         Objects.requireNonNull(result, "result must not be null");
         List<FindingDetectedResource> findingResources = result.findings().stream()
                 .map(this::toFindingResource)
                 .toList();
         return new DocumentInspectedResource(
                 result.inspectionId().value(),
-                fileName,
+                result.fileName(),
                 result.detectedMimeType(),
                 result.action(),
                 result.highestScore(),

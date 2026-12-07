@@ -1,7 +1,7 @@
 package com.dlp.application.port.in;
 
 import com.dlp.application.shared.command.InspectTextCommand;
-import com.dlp.application.shared.dto.InspectionGottenResult;
+import com.dlp.application.shared.dto.TextInspectedResult;
 
 /**
  * 純文字機敏資料掃描入站埠（Inbound Port / Use Case）。
@@ -17,5 +17,5 @@ public interface InspectTextUseCase {
      * @param command 純文字掃描命令，包含待掃描文本、管道與策略識別資訊
      * @return 掃描檢查結果 DTO，包含最終處置動作、命中明細與處置後文字
      */
-    InspectionGottenResult execute(InspectTextCommand command);
+    TextInspectedResult execute(InspectTextCommand command);
 }

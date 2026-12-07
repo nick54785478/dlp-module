@@ -1,5 +1,6 @@
 package com.dlp.application.service;
 
+import com.dlp.application.assembler.DictionaryKeywordDtoAssembler;
 import com.dlp.application.port.in.CreateDictionaryKeywordUseCase;
 import com.dlp.application.port.in.DeleteDictionaryKeywordUseCase;
 import com.dlp.application.port.in.UpdateDictionaryKeywordUseCase;
@@ -7,8 +8,11 @@ import com.dlp.application.port.out.DictionaryKeywordReloaderPort;
 import com.dlp.application.port.out.DictionaryKeywordRepositoryPort;
 import com.dlp.application.shared.command.CreateDictionaryKeywordCommand;
 import com.dlp.application.shared.command.DeleteDictionaryKeywordCommand;
+import com.dlp.application.shared.command.SaveDictionaryKeywordCommand;
 import com.dlp.application.shared.command.UpdateDictionaryKeywordCommand;
+import com.dlp.application.shared.dto.DictionaryKeywordCreatedResult;
 import com.dlp.application.shared.dto.DictionaryKeywordGottenResult;
+import com.dlp.application.shared.dto.DictionaryKeywordUpdatedResult;
 import com.dlp.application.shared.exception.DictionaryKeywordNotFoundException;
 import com.dlp.application.shared.exception.DuplicateDictionaryKeywordException;
 import com.dlp.application.shared.vo.DictionaryKeywordId;
@@ -38,31 +42,35 @@ public class DictionaryKeywordCommandService
 
     private final DictionaryKeywordRepositoryPort repositoryPort;
     private final DictionaryKeywordReloaderPort reloaderPort;
+    private final DictionaryKeywordDtoAssembler dtoAssembler;
 
     /**
      * 建立敏感詞典寫入端服務。
      *
      * @param repositoryPort 敏感詞典持久化出站埠
      * @param reloaderPort   敏感詞典自動機熱重載出站埠
+     * @param dtoAssembler   敏感詞典應用層資料組裝器
      */
     public DictionaryKeywordCommandService(
             DictionaryKeywordRepositoryPort repositoryPort,
-            DictionaryKeywordReloaderPort reloaderPort
+            DictionaryKeywordReloaderPort reloaderPort,
+            DictionaryKeywordDtoAssembler dtoAssembler
     ) {
         this.repositoryPort = Objects.requireNonNull(repositoryPort, "repositoryPort must not be null");
         this.reloaderPort = Objects.requireNonNull(reloaderPort, "reloaderPort must not be null");
+        this.dtoAssembler = Objects.requireNonNull(dtoAssembler, "dtoAssembler must not be null");
     }
 
     /**
      * 新增一筆自訂敏感詞彙並立即觸發 Aho-Corasick 自動機熱重載。
      *
      * @param command 新增敏感詞彙命令物件
-     * @return 建立完成之敏感詞彙 DTO
+     * @return 建立完成之敏感詞彙結果 DTO
      * @throws DuplicateDictionaryKeywordException 當不分大小寫之相同詞彙已存在時拋出
      * @throws IllegalArgumentException            當詞彙、分類空白或分數超出範圍時拋出
      */
     @Override
-    public DictionaryKeywordGottenResult execute(CreateDictionaryKeywordCommand command) {
+    public DictionaryKeywordCreatedResult execute(CreateDictionaryKeywordCommand command) {
         Objects.requireNonNull(command, "command must not be null");
         String trimmedKeyword = requireNonBlank(command.keyword(), "keyword");
         String normalizedKeyword = trimmedKeyword.toLowerCase(Locale.ROOT);
@@ -73,7 +81,7 @@ public class DictionaryKeywordCommandService
             throw new DuplicateDictionaryKeywordException(trimmedKeyword);
         }
 
-        DictionaryKeywordGottenResult toSave = new DictionaryKeywordGottenResult(
+        SaveDictionaryKeywordCommand toSave = new SaveDictionaryKeywordCommand(
                 new DictionaryKeywordId("dict-" + UUID.randomUUID()),
                 trimmedKeyword,
                 normalizedKeyword,
@@ -84,21 +92,21 @@ public class DictionaryKeywordCommandService
                 command.enabled(),
                 Instant.now()
         );
-        DictionaryKeywordGottenResult saved = repositoryPort.save(toSave);
+        repositoryPort.save(toSave);
         reloaderPort.reload(repositoryPort.findAllEnabled());
-        return saved;
+        return dtoAssembler.toCreatedResult(toSave);
     }
 
     /**
      * 更新既有敏感詞彙設定（分類、信心分數、說明與啟停狀態）並立即熱重載。
      *
      * @param command 更新敏感詞彙命令物件
-     * @return 更新完成之敏感詞彙 DTO
+     * @return 更新完成之敏感詞彙結果 DTO
      * @throws DictionaryKeywordNotFoundException 當查無指定識別碼時拋出
      * @throws IllegalArgumentException           當分類空白或分數超出範圍時拋出
      */
     @Override
-    public DictionaryKeywordGottenResult execute(UpdateDictionaryKeywordCommand command) {
+    public DictionaryKeywordUpdatedResult execute(UpdateDictionaryKeywordCommand command) {
         Objects.requireNonNull(command, "command must not be null");
         Objects.requireNonNull(command.keywordId(), "keywordId must not be null");
         String normalizedCategory = requireNonBlank(command.category(), "category").toUpperCase(Locale.ROOT);
@@ -108,7 +116,7 @@ public class DictionaryKeywordCommandService
                 .orElseThrow(() -> new DictionaryKeywordNotFoundException(
                         "Dictionary keyword not found: " + command.keywordId().value()));
 
-        DictionaryKeywordGottenResult toUpdate = new DictionaryKeywordGottenResult(
+        SaveDictionaryKeywordCommand toUpdate = new SaveDictionaryKeywordCommand(
                 existing.keywordId(),
                 existing.keyword(),
                 existing.normalizedKeyword(),
@@ -119,9 +127,9 @@ public class DictionaryKeywordCommandService
                 command.enabled(),
                 Instant.now()
         );
-        DictionaryKeywordGottenResult updated = repositoryPort.save(toUpdate);
+        repositoryPort.save(toUpdate);
         reloaderPort.reload(repositoryPort.findAllEnabled());
-        return updated;
+        return dtoAssembler.toUpdatedResult(toUpdate);
     }
 
     /**

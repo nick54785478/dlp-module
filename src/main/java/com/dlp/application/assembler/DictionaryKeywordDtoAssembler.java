@@ -1,7 +1,10 @@
 package com.dlp.application.assembler;
 
+import com.dlp.application.shared.command.SaveDictionaryKeywordCommand;
+import com.dlp.application.shared.dto.DictionaryKeywordCreatedResult;
 import com.dlp.application.shared.dto.DictionaryKeywordGottenResult;
 import com.dlp.application.shared.dto.DictionaryKeywordSearchedResult;
+import com.dlp.application.shared.dto.DictionaryKeywordUpdatedResult;
 import com.dlp.application.shared.view.DictionaryKeywordGottenView;
 import com.dlp.application.shared.view.DictionaryKeywordSearchedView;
 import java.util.List;
@@ -16,6 +19,48 @@ import org.springframework.stereotype.Component;
  */
 @Component
 public class DictionaryKeywordDtoAssembler {
+
+    /**
+     * 將新建持久化命令組裝為敏感詞彙建立完成結果 DTO。
+     *
+     * @param command 已完成持久化之敏感詞彙寫入命令
+     * @return 敏感詞彙建立完成結果 DTO
+     */
+    public DictionaryKeywordCreatedResult toCreatedResult(SaveDictionaryKeywordCommand command) {
+        Objects.requireNonNull(command, "command must not be null");
+        return new DictionaryKeywordCreatedResult(
+                command.keywordId(),
+                command.keyword(),
+                command.normalizedKeyword(),
+                command.category(),
+                command.confidenceScore(),
+                command.description(),
+                command.builtIn(),
+                command.enabled(),
+                command.updatedAt()
+        );
+    }
+
+    /**
+     * 將更新持久化命令組裝為敏感詞彙更新完成結果 DTO。
+     *
+     * @param command 已完成持久化之敏感詞彙寫入命令
+     * @return 敏感詞彙更新完成結果 DTO
+     */
+    public DictionaryKeywordUpdatedResult toUpdatedResult(SaveDictionaryKeywordCommand command) {
+        Objects.requireNonNull(command, "command must not be null");
+        return new DictionaryKeywordUpdatedResult(
+                command.keywordId(),
+                command.keyword(),
+                command.normalizedKeyword(),
+                command.category(),
+                command.confidenceScore(),
+                command.description(),
+                command.builtIn(),
+                command.enabled(),
+                command.updatedAt()
+        );
+    }
 
     /**
      * 將單筆敏感詞彙 DTO 轉換為唯讀投影視圖。

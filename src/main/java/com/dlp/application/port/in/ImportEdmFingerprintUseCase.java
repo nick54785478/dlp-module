@@ -1,7 +1,7 @@
 package com.dlp.application.port.in;
 
 import com.dlp.application.shared.command.ImportEdmFingerprintCommand;
-import com.dlp.application.shared.dto.EdmFingerprintBatchGottenResult;
+import com.dlp.application.shared.dto.EdmFingerprintImportedResult;
 
 /**
  * 批次匯入企業精準名單（EDM）指紋入站埠（Inbound Port / UseCase）。
@@ -14,5 +14,5 @@ public interface ImportEdmFingerprintUseCase {
      * @param command 批次匯入命令物件
      * @return 批次匯入統計結果 DTO
      */
-    EdmFingerprintBatchGottenResult execute(ImportEdmFingerprintCommand command);
+    EdmFingerprintImportedResult execute(ImportEdmFingerprintCommand command);
 }

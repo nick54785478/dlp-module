@@ -1,12 +1,16 @@
 package com.dlp.application.service;
 
+import com.dlp.application.assembler.PatternRuleDtoAssembler;
 import com.dlp.application.port.in.CreatePatternRuleUseCase;
 import com.dlp.application.port.in.UpdatePatternRuleUseCase;
 import com.dlp.application.port.out.PatternRuleReloaderPort;
 import com.dlp.application.port.out.PatternRuleRepositoryPort;
 import com.dlp.application.shared.command.CreatePatternRuleCommand;
+import com.dlp.application.shared.command.SavePatternRuleCommand;
 import com.dlp.application.shared.command.UpdatePatternRuleCommand;
+import com.dlp.application.shared.dto.PatternRuleCreatedResult;
 import com.dlp.application.shared.dto.PatternRuleGottenResult;
+import com.dlp.application.shared.dto.PatternRuleUpdatedResult;
 import com.dlp.application.shared.exception.DuplicatePatternRuleCodeException;
 import com.dlp.application.shared.exception.PatternRuleNotFoundException;
 import com.dlp.application.shared.vo.RuleId;
@@ -38,33 +42,38 @@ public class PatternRuleCommandService implements CreatePatternRuleUseCase, Upda
 
     private final PatternRuleRepositoryPort patternRuleRepositoryPort;
     private final PatternRuleReloaderPort patternRuleReloaderPort;
+    private final PatternRuleDtoAssembler patternRuleDtoAssembler;
 
     /**
      * 建立正則偵測規則寫入端服務。
      *
      * @param patternRuleRepositoryPort 正則規則持久化出站埠
      * @param patternRuleReloaderPort   正則引擎預檢與熱重載出站埠
+     * @param patternRuleDtoAssembler   正則規則應用層資料組裝器
      */
     public PatternRuleCommandService(
             PatternRuleRepositoryPort patternRuleRepositoryPort,
-            PatternRuleReloaderPort patternRuleReloaderPort
+            PatternRuleReloaderPort patternRuleReloaderPort,
+            PatternRuleDtoAssembler patternRuleDtoAssembler
     ) {
         this.patternRuleRepositoryPort = Objects.requireNonNull(
                 patternRuleRepositoryPort, "patternRuleRepositoryPort must not be null");
         this.patternRuleReloaderPort = Objects.requireNonNull(
                 patternRuleReloaderPort, "patternRuleReloaderPort must not be null");
+        this.patternRuleDtoAssembler = Objects.requireNonNull(
+                patternRuleDtoAssembler, "patternRuleDtoAssembler must not be null");
     }
 
     /**
      * 建立新的自訂 L1 正則偵測規則並即時觸發引擎熱重載。
      *
      * @param command 建立正則規則命令物件
-     * @return 建立完成之正則規則 DTO
+     * @return 建立完成之正則規則結果 DTO
      * @throws IllegalArgumentException          當參數、RE2/J 語法、驗證器代碼或動態設定不合法時拋出
      * @throws DuplicatePatternRuleCodeException 當業務規則代碼已存在時拋出
      */
     @Override
-    public PatternRuleGottenResult execute(CreatePatternRuleCommand command) {
+    public PatternRuleCreatedResult execute(CreatePatternRuleCommand command) {
         Objects.requireNonNull(command, "command must not be null");
         String normalizedCode = requireNonBlank(command.ruleCode(), "ruleCode").toUpperCase(Locale.ROOT);
         String normalizedRegion = requireNonBlank(command.region(), "region").toUpperCase(Locale.ROOT);
@@ -82,7 +91,7 @@ public class PatternRuleCommandService implements CreatePatternRuleUseCase, Upda
             throw new DuplicatePatternRuleCodeException(normalizedCode);
         }
 
-        PatternRuleGottenResult toSave = new PatternRuleGottenResult(
+        SavePatternRuleCommand toSave = new SavePatternRuleCommand(
                 new RuleId("pattern-" + UUID.randomUUID()),
                 normalizedCode,
                 normalizedRegion,
@@ -99,21 +108,21 @@ public class PatternRuleCommandService implements CreatePatternRuleUseCase, Upda
                 command.enabled(),
                 Instant.now()
         );
-        PatternRuleGottenResult saved = patternRuleRepositoryPort.save(toSave);
+        patternRuleRepositoryPort.save(toSave);
         patternRuleReloaderPort.reload(patternRuleRepositoryPort.findAllEnabled());
-        return saved;
+        return patternRuleDtoAssembler.toCreatedResult(toSave);
     }
 
     /**
      * 更新既有 L1 正則偵測規則並即時觸發引擎熱重載。
      *
      * @param command 更新正則規則命令物件
-     * @return 更新完成之正則規則 DTO
+     * @return 更新完成之正則規則結果 DTO
      * @throws PatternRuleNotFoundException 當查無目標規則識別碼時拋出
      * @throws IllegalArgumentException     當參數、RE2/J 語法或驗證器設定不合法時拋出
      */
     @Override
-    public PatternRuleGottenResult execute(UpdatePatternRuleCommand command) {
+    public PatternRuleUpdatedResult execute(UpdatePatternRuleCommand command) {
         Objects.requireNonNull(command, "command must not be null");
         Objects.requireNonNull(command.ruleId(), "ruleId must not be null");
         String normalizedRegion = requireNonBlank(command.region(), "region").toUpperCase(Locale.ROOT);
@@ -130,7 +139,7 @@ public class PatternRuleCommandService implements CreatePatternRuleUseCase, Upda
                 .orElseThrow(() -> new PatternRuleNotFoundException(
                         "Pattern rule not found: " + command.ruleId().value()));
 
-        PatternRuleGottenResult toUpdate = new PatternRuleGottenResult(
+        SavePatternRuleCommand toUpdate = new SavePatternRuleCommand(
                 existing.ruleId(),
                 existing.ruleCode(),
                 normalizedRegion,
@@ -147,9 +156,9 @@ public class PatternRuleCommandService implements CreatePatternRuleUseCase, Upda
                 command.enabled(),
                 Instant.now()
         );
-        PatternRuleGottenResult updated = patternRuleRepositoryPort.save(toUpdate);
+        patternRuleRepositoryPort.save(toUpdate);
         patternRuleReloaderPort.reload(patternRuleRepositoryPort.findAllEnabled());
-        return updated;
+        return patternRuleDtoAssembler.toUpdatedResult(toUpdate);
     }
 
     private static void validateScores(double baseScore, double validationBoostScore, double contextBoostScore) {

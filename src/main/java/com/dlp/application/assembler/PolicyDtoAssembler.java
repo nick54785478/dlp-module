@@ -1,7 +1,10 @@
 package com.dlp.application.assembler;
 
+import com.dlp.application.shared.command.SavePolicyCommand;
+import com.dlp.application.shared.dto.PolicyCreatedResult;
 import com.dlp.application.shared.dto.PolicyGottenResult;
 import com.dlp.application.shared.dto.PolicySearchedResult;
+import com.dlp.application.shared.dto.PolicyUpdatedResult;
 import com.dlp.application.shared.view.PolicyGottenView;
 import com.dlp.application.shared.view.PolicySearchedView;
 import java.util.List;
@@ -17,6 +20,48 @@ import org.springframework.stereotype.Component;
  */
 @Component
 public class PolicyDtoAssembler {
+
+    /**
+     * 將新建持久化命令組裝為防護策略建立完成結果 DTO。
+     *
+     * @param command 已完成持久化之策略寫入命令
+     * @return 防護策略建立完成結果 DTO
+     */
+    public PolicyCreatedResult toCreatedResult(SavePolicyCommand command) {
+        Objects.requireNonNull(command, "command must not be null");
+        return new PolicyCreatedResult(
+                command.policyId(),
+                command.name(),
+                command.description(),
+                command.enabled(),
+                command.enabledTypes(),
+                command.riskThreshold(),
+                command.defaultAction(),
+                command.maskingMode(),
+                command.updatedAt()
+        );
+    }
+
+    /**
+     * 將更新持久化命令組裝為防護策略更新完成結果 DTO。
+     *
+     * @param command 已完成持久化之策略寫入命令
+     * @return 防護策略更新完成結果 DTO
+     */
+    public PolicyUpdatedResult toUpdatedResult(SavePolicyCommand command) {
+        Objects.requireNonNull(command, "command must not be null");
+        return new PolicyUpdatedResult(
+                command.policyId(),
+                command.name(),
+                command.description(),
+                command.enabled(),
+                command.enabledTypes(),
+                command.riskThreshold(),
+                command.defaultAction(),
+                command.maskingMode(),
+                command.updatedAt()
+        );
+    }
 
     /**
      * 將單筆防護策略 DTO 組裝為唯讀投影視圖。

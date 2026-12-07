@@ -1,7 +1,10 @@
 package com.dlp.application.assembler;
 
+import com.dlp.application.shared.command.SavePatternRuleCommand;
+import com.dlp.application.shared.dto.PatternRuleCreatedResult;
 import com.dlp.application.shared.dto.PatternRuleGottenResult;
 import com.dlp.application.shared.dto.PatternRuleSearchedResult;
+import com.dlp.application.shared.dto.PatternRuleUpdatedResult;
 import com.dlp.application.shared.dto.PatternValidatorGottenResult;
 import com.dlp.application.shared.view.PatternRuleGottenView;
 import com.dlp.application.shared.view.PatternRuleSearchedView;
@@ -21,6 +24,66 @@ import org.springframework.stereotype.Component;
  */
 @Component
 public class PatternRuleDtoAssembler {
+
+    /**
+     * 將新建持久化命令組裝為正則規則建立完成結果 DTO。
+     *
+     * @param command 已完成持久化之正則規則寫入命令
+     * @return 正則規則建立完成結果 DTO
+     */
+    public PatternRuleCreatedResult toCreatedResult(SavePatternRuleCommand command) {
+        Objects.requireNonNull(command, "command must not be null");
+        Map<String, Object> safeConfig = command.validatorConfig() == null
+                ? Map.of()
+                : Collections.unmodifiableMap(new LinkedHashMap<>(command.validatorConfig()));
+        return new PatternRuleCreatedResult(
+                command.ruleId(),
+                command.ruleCode(),
+                command.region(),
+                command.category(),
+                command.sensitivityType(),
+                command.regexPattern(),
+                command.validatorType(),
+                safeConfig,
+                command.baseScore(),
+                command.validationBoostScore(),
+                command.contextBoostScore(),
+                command.contextKeywords() == null ? List.of() : List.copyOf(command.contextKeywords()),
+                command.builtIn(),
+                command.enabled(),
+                command.updatedAt()
+        );
+    }
+
+    /**
+     * 將更新持久化命令組裝為正則規則更新完成結果 DTO。
+     *
+     * @param command 已完成持久化之正則規則寫入命令
+     * @return 正則規則更新完成結果 DTO
+     */
+    public PatternRuleUpdatedResult toUpdatedResult(SavePatternRuleCommand command) {
+        Objects.requireNonNull(command, "command must not be null");
+        Map<String, Object> safeConfig = command.validatorConfig() == null
+                ? Map.of()
+                : Collections.unmodifiableMap(new LinkedHashMap<>(command.validatorConfig()));
+        return new PatternRuleUpdatedResult(
+                command.ruleId(),
+                command.ruleCode(),
+                command.region(),
+                command.category(),
+                command.sensitivityType(),
+                command.regexPattern(),
+                command.validatorType(),
+                safeConfig,
+                command.baseScore(),
+                command.validationBoostScore(),
+                command.contextBoostScore(),
+                command.contextKeywords() == null ? List.of() : List.copyOf(command.contextKeywords()),
+                command.builtIn(),
+                command.enabled(),
+                command.updatedAt()
+        );
+    }
 
     /**
      * 將單筆正則規則 DTO 轉換為唯讀投影視圖。

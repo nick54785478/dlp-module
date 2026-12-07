@@ -1,6 +1,7 @@
 package com.dlp.infrastructure.adapter;
 
 import com.dlp.application.port.out.PatternRuleRepositoryPort;
+import com.dlp.application.shared.command.SavePatternRuleCommand;
 import com.dlp.application.shared.dto.PatternRuleGottenResult;
 import com.dlp.application.shared.dto.PatternRuleSearchedResult;
 import com.dlp.application.shared.query.ListPatternRuleQuery;
@@ -37,46 +38,45 @@ public class PatternRuleRepositoryAdapter implements PatternRuleRepositoryPort {
     }
 
     @Override
-    public PatternRuleGottenResult save(PatternRuleGottenResult rule) {
-        Objects.requireNonNull(rule, "rule must not be null");
-        Instant timestamp = rule.updatedAt() == null ? Instant.now() : rule.updatedAt();
-        PatternRuleEntity entity = patternRuleJpaRepository.findById(rule.ruleId().value())
+    public void save(SavePatternRuleCommand command) {
+        Objects.requireNonNull(command, "command must not be null");
+        Instant timestamp = command.updatedAt() == null ? Instant.now() : command.updatedAt();
+        PatternRuleEntity entity = patternRuleJpaRepository.findById(command.ruleId().value())
                 .map(existing -> {
                     existing.updateDefinition(
-                            rule.region(),
-                            rule.category(),
-                            rule.sensitivityType().name(),
-                            rule.regexPattern(),
-                            rule.validatorType(),
-                            rule.validatorConfig(),
-                            rule.baseScore(),
-                            rule.validationBoostScore(),
-                            rule.contextBoostScore(),
-                            rule.contextKeywords(),
-                            rule.enabled(),
+                            command.region(),
+                            command.category(),
+                            command.sensitivityType().name(),
+                            command.regexPattern(),
+                            command.validatorType(),
+                            command.validatorConfig(),
+                            command.baseScore(),
+                            command.validationBoostScore(),
+                            command.contextBoostScore(),
+                            command.contextKeywords(),
+                            command.enabled(),
                             timestamp
                     );
                     return existing;
                 })
                 .orElseGet(() -> PatternRuleEntity.create(
-                        rule.ruleId().value(),
-                        rule.ruleCode(),
-                        rule.region(),
-                        rule.category(),
-                        rule.sensitivityType().name(),
-                        rule.regexPattern(),
-                        rule.validatorType(),
-                        rule.validatorConfig(),
-                        rule.baseScore(),
-                        rule.validationBoostScore(),
-                        rule.contextBoostScore(),
-                        rule.contextKeywords(),
-                        rule.builtIn(),
-                        rule.enabled(),
+                        command.ruleId().value(),
+                        command.ruleCode(),
+                        command.region(),
+                        command.category(),
+                        command.sensitivityType().name(),
+                        command.regexPattern(),
+                        command.validatorType(),
+                        command.validatorConfig(),
+                        command.baseScore(),
+                        command.validationBoostScore(),
+                        command.contextBoostScore(),
+                        command.contextKeywords(),
+                        command.builtIn(),
+                        command.enabled(),
                         timestamp
                 ));
-        PatternRuleEntity saved = patternRuleJpaRepository.saveAndFlush(entity);
-        return toResult(saved);
+        patternRuleJpaRepository.saveAndFlush(entity);
     }
 
     @Override

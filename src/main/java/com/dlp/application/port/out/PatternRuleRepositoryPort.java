@@ -1,5 +1,6 @@
 package com.dlp.application.port.out;
 
+import com.dlp.application.shared.command.SavePatternRuleCommand;
 import com.dlp.application.shared.dto.PatternRuleGottenResult;
 import com.dlp.application.shared.dto.PatternRuleSearchedResult;
 import com.dlp.application.shared.query.ListPatternRuleQuery;
@@ -18,10 +19,9 @@ public interface PatternRuleRepositoryPort {
     /**
      * 儲存或更新單筆 L1 正則偵測規則。
      *
-     * @param rule 待儲存之正則規則 DTO
-     * @return 儲存完成後之正則規則 DTO
+     * @param command 待儲存之正則規則寫入命令
      */
-    PatternRuleGottenResult save(PatternRuleGottenResult rule);
+    void save(SavePatternRuleCommand command);
 
     /**
      * 依規則識別碼查詢單筆正則偵測規則。

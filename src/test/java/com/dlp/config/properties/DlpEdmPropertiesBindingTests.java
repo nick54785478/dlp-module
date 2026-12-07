@@ -6,8 +6,8 @@ import com.dlp.application.port.in.CreatePolicyUseCase;
 import com.dlp.application.port.in.InspectTextUseCase;
 import com.dlp.application.shared.command.CreatePolicyCommand;
 import com.dlp.application.shared.command.InspectTextCommand;
-import com.dlp.application.shared.dto.InspectionGottenResult;
-import com.dlp.application.shared.dto.PolicyGottenResult;
+import com.dlp.application.shared.dto.PolicyCreatedResult;
+import com.dlp.application.shared.dto.TextInspectedResult;
 import com.dlp.application.shared.vo.ContentChannel;
 import com.dlp.application.shared.vo.DispositionAction;
 import com.dlp.application.shared.vo.MaskingMode;
@@ -68,7 +68,7 @@ class DlpEdmPropertiesBindingTests {
         assertThat(dlpEdmProperties.isAllowRawImport()).isFalse();
         assertThat(bloomFilterEdmEngine.indexedRecordCount()).isEqualTo(1);
 
-        PolicyGottenResult edmPolicy = createPolicyUseCase.execute(new CreatePolicyCommand(
+        PolicyCreatedResult edmPolicy = createPolicyUseCase.execute(new CreatePolicyCommand(
                 "edm-default-binding-policy",
                 "EDM 零明文預先雜湊綁定驗證策略",
                 true,
@@ -79,7 +79,7 @@ class DlpEdmPropertiesBindingTests {
         ));
         createdPolicyId = edmPolicy.policyId().value();
 
-        InspectionGottenResult prehashedResult = inspectTextUseCase.execute(new InspectTextCommand(
+        TextInspectedResult prehashedResult = inspectTextUseCase.execute(new InspectTextCommand(
                 edmPolicy.policyId(),
                 ContentChannel.API_PAYLOAD,
                 "零明文預先雜湊測試編碼：VIP-PREHASH-0001",
@@ -93,7 +93,7 @@ class DlpEdmPropertiesBindingTests {
         assertThat(prehashedResult.findings().get(0).detectorName()).isEqualTo("edm-bloom-filter");
 
         // 未經 API 動態匯入 DB 的測試客編不應存在於預設組態中
-        InspectionGottenResult unimportedResult = inspectTextUseCase.execute(new InspectTextCommand(
+        TextInspectedResult unimportedResult = inspectTextUseCase.execute(new InspectTextCommand(
                 edmPolicy.policyId(),
                 ContentChannel.API_PAYLOAD,
                 "尚未透過 API 匯入之客編 VIP-2026-88991",

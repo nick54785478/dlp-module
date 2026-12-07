@@ -4,7 +4,8 @@ import com.dlp.application.port.in.InspectDocumentUseCase;
 import com.dlp.application.port.in.InspectTextUseCase;
 import com.dlp.application.shared.command.InspectDocumentCommand;
 import com.dlp.application.shared.command.InspectTextCommand;
-import com.dlp.application.shared.dto.InspectionGottenResult;
+import com.dlp.application.shared.dto.DocumentInspectedResult;
+import com.dlp.application.shared.dto.TextInspectedResult;
 import com.dlp.application.shared.exception.DocumentExtractionException;
 import com.dlp.application.shared.exception.DocumentExtractionException.Reason;
 import com.dlp.application.shared.vo.ContentChannel;
@@ -88,7 +89,7 @@ public class DlpInspectionController {
     @PostMapping("/text")
     public ResponseEntity<TextInspectedResource> inspectText(@Valid @RequestBody InspectTextResource request) {
         InspectTextCommand command = assembler.toCommand(request);
-        InspectionGottenResult result = inspectTextUseCase.execute(command);
+        TextInspectedResult result = inspectTextUseCase.execute(command);
         return ResponseEntity.ok(assembler.toInspectedResource(result));
     }
 
@@ -154,7 +155,7 @@ public class DlpInspectionController {
                 enableL2AiCheck,
                 traceId
         );
-        InspectionGottenResult result = inspectDocumentUseCase.execute(command);
-        return ResponseEntity.ok(assembler.toDocumentInspectedResource(originalFilename, result));
+        DocumentInspectedResult result = inspectDocumentUseCase.execute(command);
+        return ResponseEntity.ok(assembler.toDocumentInspectedResource(result));
     }
 }

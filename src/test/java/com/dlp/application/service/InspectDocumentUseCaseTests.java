@@ -7,8 +7,8 @@ import com.dlp.application.port.in.CreatePolicyUseCase;
 import com.dlp.application.port.in.InspectDocumentUseCase;
 import com.dlp.application.shared.command.CreatePolicyCommand;
 import com.dlp.application.shared.command.InspectDocumentCommand;
-import com.dlp.application.shared.dto.InspectionGottenResult;
-import com.dlp.application.shared.dto.PolicyGottenResult;
+import com.dlp.application.shared.dto.DocumentInspectedResult;
+import com.dlp.application.shared.dto.PolicyCreatedResult;
 import com.dlp.application.shared.exception.DocumentExtractionException;
 import com.dlp.application.shared.exception.DocumentExtractionException.Reason;
 import com.dlp.application.shared.exception.PolicyNotFoundException;
@@ -105,7 +105,7 @@ class InspectDocumentUseCaseTests {
     void shouldAllowCleanDocumentAndDetectTrueTextMimeType() {
         byte[] content = "季度專案進度會議紀錄：所有里程碑均按計畫推進。".getBytes(StandardCharsets.UTF_8);
 
-        InspectionGottenResult result = inspectDocumentUseCase.execute(new InspectDocumentCommand(
+        DocumentInspectedResult result = inspectDocumentUseCase.execute(new InspectDocumentCommand(
                 null,
                 ContentChannel.DOCUMENT,
                 "meeting-notes.txt",
@@ -131,7 +131,7 @@ class InspectDocumentUseCaseTests {
     void shouldDetectDisguisedZipArchiveBlockSensitiveContentAndPersistZeroPlaintextAudit() throws IOException {
         byte[] disguisedZip = createZip("export/customers.txt", "客戶身分證字號：A123456789，請勿外傳");
 
-        InspectionGottenResult result = inspectDocumentUseCase.execute(new InspectDocumentCommand(
+        DocumentInspectedResult result = inspectDocumentUseCase.execute(new InspectDocumentCommand(
                 null,
                 ContentChannel.DOCUMENT,
                 "innocent.png",
@@ -165,7 +165,7 @@ class InspectDocumentUseCaseTests {
      */
     @Test
     void shouldBlockDocumentContainingHighRiskDictionaryKeyword() {
-        PolicyGottenResult dictPolicy = createPolicyUseCase.execute(new CreatePolicyCommand(
+        PolicyCreatedResult dictPolicy = createPolicyUseCase.execute(new CreatePolicyCommand(
                 "doc-dictionary-policy",
                 "文件敏感詞典防護策略",
                 true,
@@ -176,7 +176,7 @@ class InspectDocumentUseCaseTests {
         ));
 
         byte[] content = "本設計藍圖屬極機密文件，嚴禁攜出內網。".getBytes(StandardCharsets.UTF_8);
-        InspectionGottenResult result = inspectDocumentUseCase.execute(new InspectDocumentCommand(
+        DocumentInspectedResult result = inspectDocumentUseCase.execute(new InspectDocumentCommand(
                 dictPolicy.policyId(),
                 ContentChannel.DOCUMENT,
                 "blueprint.txt",
@@ -212,7 +212,7 @@ class InspectDocumentUseCaseTests {
                 new PolicyId("policy-not-found"), ContentChannel.DOCUMENT, "a.txt", sampleBytes, false, "doc-missing-001"
         ))).isInstanceOf(PolicyNotFoundException.class);
 
-        PolicyGottenResult disabledPolicy = createPolicyUseCase.execute(new CreatePolicyCommand(
+        PolicyCreatedResult disabledPolicy = createPolicyUseCase.execute(new CreatePolicyCommand(
                 "doc-disabled-policy",
                 "停用文件策略",
                 false,
@@ -222,7 +222,7 @@ class InspectDocumentUseCaseTests {
                 MaskingMode.FULL_REDACT
         ));
 
-        InspectionGottenResult allowed = inspectDocumentUseCase.execute(new InspectDocumentCommand(
+        DocumentInspectedResult allowed = inspectDocumentUseCase.execute(new InspectDocumentCommand(
                 disabledPolicy.policyId(), ContentChannel.DOCUMENT, "a.txt", sampleBytes, false, "doc-disabled-001"
         ));
         assertThat(allowed.action()).isEqualTo(DispositionAction.ALLOW);
@@ -240,31 +240,31 @@ class InspectDocumentUseCaseTests {
     void shouldMatchDocumentedOutcomesForAllTemplateFiles() throws IOException {
         Path templatesDir = Path.of("doc", "04-testing", "templates");
 
-        InspectionGottenResult r01 = inspectTemplate(templatesDir, "01-clean-meeting-notes.txt", null);
+        DocumentInspectedResult r01 = inspectTemplate(templatesDir, "01-clean-meeting-notes.txt", null);
         assertThat(r01.detectedMimeType()).isEqualTo("text/plain");
         assertThat(r01.action()).isEqualTo(DispositionAction.ALLOW);
 
-        InspectionGottenResult r02 = inspectTemplate(templatesDir, "02-audit-ubn-only.txt", null);
+        DocumentInspectedResult r02 = inspectTemplate(templatesDir, "02-audit-ubn-only.txt", null);
         assertThat(r02.detectedMimeType()).isEqualTo("text/plain");
         assertThat(r02.action()).isEqualTo(DispositionAction.AUDIT);
         assertThat(r02.highestScore()).isEqualTo(0.6);
 
-        InspectionGottenResult r03 = inspectTemplate(templatesDir, "03-mask-pii-no-context.csv", null);
+        DocumentInspectedResult r03 = inspectTemplate(templatesDir, "03-mask-pii-no-context.csv", null);
         assertThat(r03.action()).isEqualTo(DispositionAction.MASK);
         assertThat(r03.highestScore()).isEqualTo(0.8);
 
-        InspectionGottenResult r04 = inspectTemplate(templatesDir, "04-block-pii-with-context.html", null);
+        DocumentInspectedResult r04 = inspectTemplate(templatesDir, "04-block-pii-with-context.html", null);
         assertThat(r04.detectedMimeType()).isEqualTo("text/html");
         assertThat(r04.action()).isEqualTo(DispositionAction.BLOCK);
 
-        InspectionGottenResult r05 = inspectTemplate(templatesDir, "05-false-positive-dummy.txt", null);
+        DocumentInspectedResult r05 = inspectTemplate(templatesDir, "05-false-positive-dummy.txt", null);
         assertThat(r05.action()).isEqualTo(DispositionAction.ALLOW);
         assertThat(r05.findings()).isEmpty();
 
-        InspectionGottenResult r06Default = inspectTemplate(templatesDir, "06-dictionary-keywords.txt", null);
+        DocumentInspectedResult r06Default = inspectTemplate(templatesDir, "06-dictionary-keywords.txt", null);
         assertThat(r06Default.action()).isEqualTo(DispositionAction.AUDIT);
 
-        PolicyGottenResult dictPolicy = createPolicyUseCase.execute(new CreatePolicyCommand(
+        PolicyCreatedResult dictPolicy = createPolicyUseCase.execute(new CreatePolicyCommand(
                 "tpl-dict-policy",
                 "範本詞典驗證策略",
                 true,
@@ -273,15 +273,15 @@ class InspectDocumentUseCaseTests {
                 DispositionAction.MASK,
                 MaskingMode.PARTIAL_MASK
         ));
-        InspectionGottenResult r06Dict = inspectTemplate(templatesDir, "06-dictionary-keywords.txt", dictPolicy.policyId());
+        DocumentInspectedResult r06Dict = inspectTemplate(templatesDir, "06-dictionary-keywords.txt", dictPolicy.policyId());
         assertThat(r06Dict.action()).isEqualTo(DispositionAction.BLOCK);
         assertThat(r06Dict.highestScore()).isEqualTo(0.95);
 
-        InspectionGottenResult r07 = inspectTemplate(templatesDir, "07-valid-archive.zip", null);
+        DocumentInspectedResult r07 = inspectTemplate(templatesDir, "07-valid-archive.zip", null);
         assertThat(r07.detectedMimeType()).isEqualTo("application/zip");
         assertThat(r07.action()).isEqualTo(DispositionAction.MASK);
 
-        InspectionGottenResult r08 = inspectTemplate(templatesDir, "08-fake-extension-zip.jpg", null);
+        DocumentInspectedResult r08 = inspectTemplate(templatesDir, "08-fake-extension-zip.jpg", null);
         assertThat(r08.detectedMimeType()).isEqualTo("application/zip");
         assertThat(r08.action()).isEqualTo(DispositionAction.BLOCK);
 
@@ -295,7 +295,7 @@ class InspectDocumentUseCaseTests {
                 .extracting(ex -> ((DocumentExtractionException) ex).getReason())
                 .isEqualTo(Reason.ZIP_BOMB_DETECTED);
 
-        InspectionGottenResult r11 = inspectTemplate(templatesDir, "11-sample-report.pdf", null);
+        DocumentInspectedResult r11 = inspectTemplate(templatesDir, "11-sample-report.pdf", null);
         assertThat(r11.detectedMimeType()).isEqualTo("application/pdf");
         assertThat(r11.action()).isEqualTo(DispositionAction.BLOCK);
     }
@@ -311,7 +311,7 @@ class InspectDocumentUseCaseTests {
     void shouldBlockDocumentContainingExactDataMatchVipCode() {
         bloomFilterEdmEngine.reload(List.of(), List.of("VIP-2026-88991"));
 
-        PolicyGottenResult edmPolicy = createPolicyUseCase.execute(new CreatePolicyCommand(
+        PolicyCreatedResult edmPolicy = createPolicyUseCase.execute(new CreatePolicyCommand(
                 "doc-edm-vip-policy",
                 "文件 VIP 精準名單防護策略",
                 true,
@@ -322,7 +322,7 @@ class InspectDocumentUseCaseTests {
         ));
 
         byte[] content = "seq,vip_code,note\n1,VIP-2026-88991,Q4-export".getBytes(StandardCharsets.UTF_8);
-        InspectionGottenResult result = inspectDocumentUseCase.execute(new InspectDocumentCommand(
+        DocumentInspectedResult result = inspectDocumentUseCase.execute(new InspectDocumentCommand(
                 edmPolicy.policyId(),
                 ContentChannel.DOCUMENT,
                 "vip-export.csv",
@@ -339,7 +339,7 @@ class InspectDocumentUseCaseTests {
         assertThat(result.findings().get(0).maskedSnippet()).doesNotContain("VIP-2026-88991");
     }
 
-    private InspectionGottenResult inspectTemplate(Path dir, String fileName, PolicyId policyId) throws IOException {
+    private DocumentInspectedResult inspectTemplate(Path dir, String fileName, PolicyId policyId) throws IOException {
         byte[] bytes = Files.readAllBytes(dir.resolve(fileName));
         return inspectDocumentUseCase.execute(new InspectDocumentCommand(
                 policyId,

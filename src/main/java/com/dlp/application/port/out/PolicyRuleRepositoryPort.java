@@ -1,5 +1,6 @@
 package com.dlp.application.port.out;
 
+import com.dlp.application.shared.command.SavePolicyRuleCommand;
 import com.dlp.application.shared.dto.PolicyRuleOverrideGottenResult;
 import com.dlp.application.shared.vo.PolicyId;
 import com.dlp.application.shared.vo.SensitivityType;
@@ -10,17 +11,16 @@ import java.util.Optional;
  * 策略級規則覆寫持久化存取出站埠（Outbound Port）。
  * <p>
  * 負責 {@code dlp_policy_rule} 規則覆寫資料的存取與異動，隔離底層 ORM 與快取實作細節，
- * 僅透過應用層 DTO 與 Value Object 溝通。
+ * 僅透過應用層 Command、DTO 與 Value Object 溝通。
  */
 public interface PolicyRuleRepositoryPort {
 
     /**
      * 儲存或更新一筆策略級規則覆寫（依 {@code (policyId, sensitivityType)} 唯一對應）。
      *
-     * @param override 欲儲存之策略規則覆寫 DTO
-     * @return 儲存後之最新策略規則覆寫 DTO
+     * @param command 欲儲存之策略規則覆寫寫入命令
      */
-    PolicyRuleOverrideGottenResult save(PolicyRuleOverrideGottenResult override);
+    void save(SavePolicyRuleCommand command);
 
     /**
      * 查詢指定防護策略下的所有規則覆寫清單。

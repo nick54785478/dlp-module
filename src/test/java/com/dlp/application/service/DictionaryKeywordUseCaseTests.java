@@ -17,9 +17,10 @@ import com.dlp.application.shared.command.CreatePolicyCommand;
 import com.dlp.application.shared.command.DeleteDictionaryKeywordCommand;
 import com.dlp.application.shared.command.InspectTextCommand;
 import com.dlp.application.shared.command.UpdateDictionaryKeywordCommand;
-import com.dlp.application.shared.dto.DictionaryKeywordGottenResult;
-import com.dlp.application.shared.dto.InspectionGottenResult;
-import com.dlp.application.shared.dto.PolicyGottenResult;
+import com.dlp.application.shared.dto.DictionaryKeywordCreatedResult;
+import com.dlp.application.shared.dto.DictionaryKeywordUpdatedResult;
+import com.dlp.application.shared.dto.PolicyCreatedResult;
+import com.dlp.application.shared.dto.TextInspectedResult;
 import com.dlp.application.shared.exception.DictionaryKeywordNotFoundException;
 import com.dlp.application.shared.exception.DuplicateDictionaryKeywordException;
 import com.dlp.application.shared.query.GetDictionaryKeywordQuery;
@@ -142,7 +143,7 @@ class DictionaryKeywordUseCaseTests {
      */
     @Test
     void shouldHotReloadCustomDictionaryKeywordAcrossCreateDisableAndDelete() {
-        PolicyGottenResult dictPolicy = createPolicyUseCase.execute(new CreatePolicyCommand(
+        PolicyCreatedResult dictPolicy = createPolicyUseCase.execute(new CreatePolicyCommand(
                 "dict-hotreload-policy",
                 "啟用敏感詞典熱重載測試策略",
                 true,
@@ -154,11 +155,11 @@ class DictionaryKeywordUseCaseTests {
         String text = "會議紀錄：請準備 Project-Orion 第二階段盡職調查檔案。";
 
         // 1. 新增前應為 ALLOW
-        InspectionGottenResult beforeCreate = inspect(dictPolicy.policyId(), text);
+        TextInspectedResult beforeCreate = inspect(dictPolicy.policyId(), text);
         assertThat(beforeCreate.action()).isEqualTo(DispositionAction.ALLOW);
 
         // 2. 動態新增高風險併購專案代號（0.96 → BLOCK）
-        DictionaryKeywordGottenResult created = createUseCase.execute(new CreateDictionaryKeywordCommand(
+        DictionaryKeywordCreatedResult created = createUseCase.execute(new CreateDictionaryKeywordCommand(
                 "Project-Orion",
                 "PROJECT_CODE",
                 0.96,
@@ -179,14 +180,14 @@ class DictionaryKeywordUseCaseTests {
                 .isInstanceOf(DuplicateDictionaryKeywordException.class);
 
         // 4. 不重啟立即於線上掃描觸發 BLOCK (0.96)
-        InspectionGottenResult afterCreate = inspect(dictPolicy.policyId(), text);
+        TextInspectedResult afterCreate = inspect(dictPolicy.policyId(), text);
         assertThat(afterCreate.action()).isEqualTo(DispositionAction.BLOCK);
         assertThat(afterCreate.highestScore()).isEqualTo(0.96);
         assertThat(afterCreate.findings())
                 .anyMatch(f -> f.sensitivityType() == SensitivityType.CUSTOM_KEYWORD);
 
         // 5. 更新為停用 → 立即自 Trie 快照移除，掃描回復 ALLOW
-        DictionaryKeywordGottenResult disabled = updateUseCase.execute(new UpdateDictionaryKeywordCommand(
+        DictionaryKeywordUpdatedResult disabled = updateUseCase.execute(new UpdateDictionaryKeywordCommand(
                 created.keywordId(),
                 "PROJECT_CODE",
                 0.96,
@@ -223,7 +224,7 @@ class DictionaryKeywordUseCaseTests {
         assertThat(stillPresent.enabled()).isTrue();
     }
 
-    private InspectionGottenResult inspect(PolicyId policyId, String text) {
+    private TextInspectedResult inspect(PolicyId policyId, String text) {
         return inspectTextUseCase.execute(new InspectTextCommand(
                 policyId,
                 ContentChannel.TEXT,

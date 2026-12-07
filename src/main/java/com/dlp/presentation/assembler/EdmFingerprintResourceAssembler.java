@@ -4,8 +4,9 @@ import com.dlp.application.shared.command.CreateEdmFingerprintCommand;
 import com.dlp.application.shared.command.ImportEdmFingerprintCommand;
 import com.dlp.application.shared.command.ImportEdmFingerprintCommand.ImportEdmFingerprintItem;
 import com.dlp.application.shared.command.UpdateEdmFingerprintCommand;
-import com.dlp.application.shared.dto.EdmFingerprintBatchGottenResult;
-import com.dlp.application.shared.dto.EdmFingerprintGottenResult;
+import com.dlp.application.shared.dto.EdmFingerprintCreatedResult;
+import com.dlp.application.shared.dto.EdmFingerprintImportedResult;
+import com.dlp.application.shared.dto.EdmFingerprintUpdatedResult;
 import com.dlp.application.shared.view.EdmFingerprintGottenView;
 import com.dlp.application.shared.view.EdmFingerprintSearchedView;
 import com.dlp.application.shared.vo.EdmFingerprintId;
@@ -97,7 +98,7 @@ public class EdmFingerprintResourceAssembler {
      * @param result 新增完成 DTO
      * @return 建立回應載體
      */
-    public EdmFingerprintCreatedResource toCreatedResource(EdmFingerprintGottenResult result) {
+    public EdmFingerprintCreatedResource toCreatedResource(EdmFingerprintCreatedResult result) {
         return new EdmFingerprintCreatedResource(
                 result.fingerprintId().value(),
                 result.fingerprintHash(),
@@ -117,7 +118,7 @@ public class EdmFingerprintResourceAssembler {
      * @param result 批次匯入統計 DTO
      * @return 批次匯入統計回應載體
      */
-    public EdmFingerprintImportedResource toImportedResource(EdmFingerprintBatchGottenResult result) {
+    public EdmFingerprintImportedResource toImportedResource(EdmFingerprintImportedResult result) {
         return new EdmFingerprintImportedResource(
                 result.datasetName(),
                 result.importedCount(),
@@ -132,7 +133,7 @@ public class EdmFingerprintResourceAssembler {
      * @param result 更新完成 DTO
      * @return 更新回應載體
      */
-    public EdmFingerprintUpdatedResource toUpdatedResource(EdmFingerprintGottenResult result) {
+    public EdmFingerprintUpdatedResource toUpdatedResource(EdmFingerprintUpdatedResult result) {
         return new EdmFingerprintUpdatedResource(
                 result.fingerprintId().value(),
                 result.fingerprintHash(),

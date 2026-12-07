@@ -1,5 +1,6 @@
 package com.dlp.application.port.out;
 
+import com.dlp.application.shared.command.SaveEdmFingerprintCommand;
 import com.dlp.application.shared.dto.EdmFingerprintGottenResult;
 import com.dlp.application.shared.dto.EdmFingerprintSearchedResult;
 import com.dlp.application.shared.query.ListEdmFingerprintQuery;
@@ -10,25 +11,23 @@ import java.util.Optional;
 /**
  * 企業精準名單（EDM）指紋庫持久化存取出站埠（Outbound Port）。
  * <p>
- * 僅傳遞應用層 DTO／VO／Query，隔離底層 ORM 與資料庫技術細節；所有落盤與查詢均嚴守零明文原則。
+ * 僅傳遞應用層 Command／DTO／VO／Query，隔離底層 ORM 與資料庫技術細節；所有落盤與查詢均嚴守零明文原則。
  */
 public interface EdmFingerprintRepositoryPort {
 
     /**
      * 儲存（新增或更新）單筆 EDM 指紋條目。
      *
-     * @param fingerprint 待儲存之指紋 DTO
-     * @return 持久化完成之指紋 DTO
+     * @param command 待儲存之指紋寫入命令
      */
-    EdmFingerprintGottenResult save(EdmFingerprintGottenResult fingerprint);
+    void save(SaveEdmFingerprintCommand command);
 
     /**
      * 批次儲存多筆新增之 EDM 指紋條目。
      *
-     * @param fingerprints 待批次寫入之指紋 DTO 清單
-     * @return 持久化完成之指紋 DTO 清單
+     * @param commands 待批次寫入之指紋寫入命令清單
      */
-    List<EdmFingerprintGottenResult> saveAll(List<EdmFingerprintGottenResult> fingerprints);
+    void saveAll(List<SaveEdmFingerprintCommand> commands);
 
     /**
      * 依指紋識別碼查詢單筆條目。

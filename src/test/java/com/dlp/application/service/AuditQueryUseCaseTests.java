@@ -10,8 +10,8 @@ import com.dlp.application.port.in.InspectTextUseCase;
 import com.dlp.application.port.in.ListAuditUseCase;
 import com.dlp.application.shared.command.CreatePolicyCommand;
 import com.dlp.application.shared.command.InspectTextCommand;
-import com.dlp.application.shared.dto.InspectionGottenResult;
-import com.dlp.application.shared.dto.PolicyGottenResult;
+import com.dlp.application.shared.dto.PolicyCreatedResult;
+import com.dlp.application.shared.dto.TextInspectedResult;
 import com.dlp.application.shared.exception.AuditNotFoundException;
 import com.dlp.application.shared.query.GetAuditQuery;
 import com.dlp.application.shared.query.GetAuditStatisticsQuery;
@@ -115,7 +115,7 @@ class AuditQueryUseCaseTests {
                 null, ContentChannel.API_PAYLOAD, "員工編號 A123456789 登記完成", false, "audit-mask-01"));
 
         // 4. BLOCK 事件（具上下文身分證 + 統編）
-        InspectionGottenResult blocked = inspectTextUseCase.execute(new InspectTextCommand(
+        TextInspectedResult blocked = inspectTextUseCase.execute(new InspectTextCommand(
                 null, ContentChannel.AI_PROMPT, "客戶身分證字號 A123456789，統編 24536806", false, "audit-block-01"));
 
         // 全量分頁驗證（3 筆，每頁 2 筆 → 共 2 頁）
@@ -166,7 +166,7 @@ class AuditQueryUseCaseTests {
      */
     @Test
     void shouldAggregateMultiDimensionalAuditStatisticsAccurately() {
-        PolicyGottenResult dictPolicy = createPolicyUseCase.execute(new CreatePolicyCommand(
+        PolicyCreatedResult dictPolicy = createPolicyUseCase.execute(new CreatePolicyCommand(
                 "audit-stats-dict-policy",
                 "統計聚合測試策略",
                 true,

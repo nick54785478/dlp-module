@@ -1,7 +1,7 @@
 package com.dlp.application.port.in;
 
 import com.dlp.application.shared.command.UpdateDictionaryKeywordCommand;
-import com.dlp.application.shared.dto.DictionaryKeywordGottenResult;
+import com.dlp.application.shared.dto.DictionaryKeywordUpdatedResult;
 import com.dlp.application.shared.exception.DictionaryKeywordNotFoundException;
 
 /**
@@ -17,5 +17,5 @@ public interface UpdateDictionaryKeywordUseCase {
      * @throws DictionaryKeywordNotFoundException 當查無指定詞彙識別碼時拋出
      * @throws IllegalArgumentException           當分類空白或信心分數超出 0.0 ~ 1.0 時拋出
      */
-    DictionaryKeywordGottenResult execute(UpdateDictionaryKeywordCommand command);
+    DictionaryKeywordUpdatedResult execute(UpdateDictionaryKeywordCommand command);
 }

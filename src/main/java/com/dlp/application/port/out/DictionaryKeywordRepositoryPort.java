@@ -1,5 +1,6 @@
 package com.dlp.application.port.out;
 
+import com.dlp.application.shared.command.SaveDictionaryKeywordCommand;
 import com.dlp.application.shared.dto.DictionaryKeywordGottenResult;
 import com.dlp.application.shared.dto.DictionaryKeywordSearchedResult;
 import com.dlp.application.shared.query.ListDictionaryKeywordQuery;
@@ -17,10 +18,9 @@ public interface DictionaryKeywordRepositoryPort {
     /**
      * 新增或更新單筆敏感詞彙。
      *
-     * @param keyword 欲儲存之敏感詞彙 DTO
-     * @return 儲存後之最新敏感詞彙 DTO
+     * @param command 欲儲存之敏感詞彙寫入命令
      */
-    DictionaryKeywordGottenResult save(DictionaryKeywordGottenResult keyword);
+    void save(SaveDictionaryKeywordCommand command);
 
     /**
      * 依識別碼查詢單筆敏感詞彙。

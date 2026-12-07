@@ -1,7 +1,7 @@
 package com.dlp.application.port.in;
 
 import com.dlp.application.shared.command.UpsertPolicyRuleCommand;
-import com.dlp.application.shared.dto.PolicyRuleOverrideGottenResult;
+import com.dlp.application.shared.dto.PolicyRuleUpsertedResult;
 import com.dlp.application.shared.exception.PolicyNotFoundException;
 
 /**
@@ -20,5 +20,5 @@ public interface UpsertPolicyRuleUseCase {
      * @throws PolicyNotFoundException  當目標防護策略不存在時拋出
      * @throws IllegalArgumentException 當任何分數超出 0.0 ~ 1.0 或必要參數不合法時拋出
      */
-    PolicyRuleOverrideGottenResult execute(UpsertPolicyRuleCommand command);
+    PolicyRuleUpsertedResult execute(UpsertPolicyRuleCommand command);
 }

@@ -174,6 +174,43 @@ dlp:
    * **預先雜湊匯入（正式環境推薦）**：上游系統離線算妥 64 碼指紋後透過 API 寫入，網路傳輸與 DLP 服務皆不接觸原始明文。
    * **選配即時雜湊匯入（`dlp.edm.allow-raw-import`，正式環境預設 `false`）**：僅於開啟時允許管理端送入 `rawValue`，並於 Application／Adapter 層落盤前立即以 `EdmTokenNormalizer.fingerprintRaw(...)` 轉換為 64 碼指紋（並自動產出 `masked_hint`）後丟棄明文，入庫與 API 回應皆不回傳原文。
 
+```mermaid
+flowchart TD
+    SALT[("環境變數 / K8s Secret\nDLP_EDM_SALT\n(永不寫入資料庫)")]
+
+    subgraph ModeA["模式 A：預先雜湊匯入（正式環境推薦・全程零明文）"]
+        UP["上游系統 (CRM / HR)\n離線以相同 Salt 計算 64 碼指紋"]
+        REQ_A["送出 fingerprintHash (64-hex)\n+ datasetName / externalRefId / maskedHint"]
+        UP --> REQ_A
+    end
+
+    subgraph ModeB["模式 B：選配即時雜湊匯入（受安全開關管制）"]
+        ADM["管理端 / 測試端\n送出 rawValue 明文"]
+        GATE{"dlp.edm.allow-raw-import\n是否為 true?"}
+        DENY["拒絕請求 (HTTP 400)\n強制改送 64 碼指紋"]
+        HASH_MEM["EdmFingerprintHasherAdapter\n記憶體即刻計算 Salted SHA-256\n並產出不可逆 maskedHint (如 A12****789)\n隨即丟棄明文"]
+        ADM --> GATE
+        GATE -- "false (正式環境預設)" --> DENY
+        GATE -- "true (受控內網 / 測試)" --> HASH_MEM
+    end
+
+    SALT -. "離線共用 Salt" .-> UP
+    SALT -. "執行期注入 Salt" .-> HASH_MEM
+
+    subgraph Core["DLP 應用層與持久化（Zero-Plaintext DB・免 KMS・免還原）"]
+        SVC["EdmFingerprintCommandService\n1. 驗證 64-hex 格式與互斥規則\n2. 檢查指紋唯一性 (重複回 HTTP 409)"]
+        DB[("dlp_edm_fingerprint\n僅存 fingerprint_hash (64-hex)\n+ dataset_name / external_ref_id / masked_hint\n嚴禁儲存明文與 Salt")]
+        RELOAD["EdmFingerprintReloaderAdapter\n無鎖原子熱重載 BloomFilterEdmEngine"]
+        RESP["API 回應 / 後台管理查詢\n依 dataset_name / external_ref_id / masked_hint 辨識\n全程免還原、免 KMS"]
+        SVC --> DB
+        DB --> RELOAD
+        DB --> RESP
+    end
+
+    REQ_A --> SVC
+    HASH_MEM --> SVC
+```
+
 ### 9.2 持久化資料表設計（`EdmFingerprintEntity` / `dlp_edm_fingerprint`）
 
 | 欄位名稱 | 型別與約束 | 說明 |

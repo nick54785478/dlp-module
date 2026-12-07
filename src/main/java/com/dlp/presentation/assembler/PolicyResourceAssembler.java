@@ -2,7 +2,8 @@ package com.dlp.presentation.assembler;
 
 import com.dlp.application.shared.command.CreatePolicyCommand;
 import com.dlp.application.shared.command.UpdatePolicyCommand;
-import com.dlp.application.shared.dto.PolicyGottenResult;
+import com.dlp.application.shared.dto.PolicyCreatedResult;
+import com.dlp.application.shared.dto.PolicyUpdatedResult;
 import com.dlp.application.shared.vo.PolicyId;
 import com.dlp.application.shared.vo.RiskThreshold;
 import com.dlp.application.shared.view.PolicyGottenView;
@@ -79,7 +80,7 @@ public class PolicyResourceAssembler {
      * @param result 新建策略結果 DTO
      * @return 策略建立回應載體
      */
-    public PolicyCreatedResource toCreatedResource(PolicyGottenResult result) {
+    public PolicyCreatedResource toCreatedResource(PolicyCreatedResult result) {
         Objects.requireNonNull(result, "result must not be null");
         return new PolicyCreatedResource(
                 result.policyId().value(),
@@ -102,7 +103,7 @@ public class PolicyResourceAssembler {
      * @param result 更新策略結果 DTO
      * @return 策略更新回應載體
      */
-    public PolicyUpdatedResource toUpdatedResource(PolicyGottenResult result) {
+    public PolicyUpdatedResource toUpdatedResource(PolicyUpdatedResult result) {
         Objects.requireNonNull(result, "result must not be null");
         return new PolicyUpdatedResource(
                 result.policyId().value(),

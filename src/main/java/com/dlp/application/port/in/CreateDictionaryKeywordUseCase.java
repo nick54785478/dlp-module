@@ -1,7 +1,7 @@
 package com.dlp.application.port.in;
 
 import com.dlp.application.shared.command.CreateDictionaryKeywordCommand;
-import com.dlp.application.shared.dto.DictionaryKeywordGottenResult;
+import com.dlp.application.shared.dto.DictionaryKeywordCreatedResult;
 import com.dlp.application.shared.exception.DuplicateDictionaryKeywordException;
 
 /**
@@ -17,5 +17,5 @@ public interface CreateDictionaryKeywordUseCase {
      * @throws DuplicateDictionaryKeywordException 當同詞彙（不分大小寫）已存在時拋出
      * @throws IllegalArgumentException            當詞彙空白、分類空白或信心分數超出範圍時拋出
      */
-    DictionaryKeywordGottenResult execute(CreateDictionaryKeywordCommand command);
+    DictionaryKeywordCreatedResult execute(CreateDictionaryKeywordCommand command);
 }

@@ -14,8 +14,9 @@ import com.dlp.application.port.out.PatternRuleRepositoryPort;
 import com.dlp.application.shared.command.CreatePatternRuleCommand;
 import com.dlp.application.shared.command.InspectTextCommand;
 import com.dlp.application.shared.command.UpdatePatternRuleCommand;
-import com.dlp.application.shared.dto.InspectionGottenResult;
-import com.dlp.application.shared.dto.PatternRuleGottenResult;
+import com.dlp.application.shared.dto.PatternRuleCreatedResult;
+import com.dlp.application.shared.dto.PatternRuleUpdatedResult;
+import com.dlp.application.shared.dto.TextInspectedResult;
 import com.dlp.application.shared.exception.DuplicatePatternRuleCodeException;
 import com.dlp.application.shared.exception.PatternRuleNotFoundException;
 import com.dlp.application.shared.query.GetPatternRuleQuery;
@@ -143,7 +144,7 @@ class PatternRuleUseCaseTests {
         String realStripeKey = stripePrefix + "9xK2mP7qR4vT8wZ1bN6cY3fH5jL0dG";
         String fakeLowEntropyKey = stripePrefix + "a".repeat(30);
 
-        InspectionGottenResult beforeCreate = inspectTextUseCase.execute(new InspectTextCommand(
+        TextInspectedResult beforeCreate = inspectTextUseCase.execute(new InspectTextCommand(
                 null,
                 ContentChannel.TEXT,
                 "Stripe 金鑰：" + realStripeKey,
@@ -152,7 +153,7 @@ class PatternRuleUseCaseTests {
         ));
         assertThat(beforeCreate.action()).isEqualTo(DispositionAction.ALLOW);
 
-        PatternRuleGottenResult created = createPatternRuleUseCase.execute(new CreatePatternRuleCommand(
+        PatternRuleCreatedResult created = createPatternRuleUseCase.execute(new CreatePatternRuleCommand(
                 "CLOUD_STRIPE_LIVE_KEY",
                 "GLOBAL",
                 "CLOUD_SECRET",
@@ -170,7 +171,7 @@ class PatternRuleUseCaseTests {
         assertThat(created.validatorConfig()).containsEntry("minEntropy", 3.3);
         assertThat(patternDetectionEngine.activeRuleCount()).isEqualTo(13);
 
-        InspectionGottenResult afterCreate = inspectTextUseCase.execute(new InspectTextCommand(
+        TextInspectedResult afterCreate = inspectTextUseCase.execute(new InspectTextCommand(
                 null,
                 ContentChannel.API_PAYLOAD,
                 "Stripe 金鑰：" + realStripeKey,
@@ -181,7 +182,7 @@ class PatternRuleUseCaseTests {
         assertThat(afterCreate.highestScore()).isEqualTo(1.0);
         assertThat(afterCreate.processedContent()).isNull();
 
-        InspectionGottenResult dummyScan = inspectTextUseCase.execute(new InspectTextCommand(
+        TextInspectedResult dummyScan = inspectTextUseCase.execute(new InspectTextCommand(
                 null,
                 ContentChannel.TEXT,
                 "Stripe 範例：" + fakeLowEntropyKey,
@@ -190,7 +191,7 @@ class PatternRuleUseCaseTests {
         ));
         assertThat(dummyScan.action()).isEqualTo(DispositionAction.ALLOW);
 
-        PatternRuleGottenResult disabled = updatePatternRuleUseCase.execute(new UpdatePatternRuleCommand(
+        PatternRuleUpdatedResult disabled = updatePatternRuleUseCase.execute(new UpdatePatternRuleCommand(
                 created.ruleId(),
                 "GLOBAL",
                 "CLOUD_SECRET",
@@ -207,7 +208,7 @@ class PatternRuleUseCaseTests {
         assertThat(disabled.enabled()).isFalse();
         assertThat(patternDetectionEngine.activeRuleCount()).isEqualTo(12);
 
-        InspectionGottenResult afterDisable = inspectTextUseCase.execute(new InspectTextCommand(
+        TextInspectedResult afterDisable = inspectTextUseCase.execute(new InspectTextCommand(
                 null,
                 ContentChannel.TEXT,
                 "Stripe 金鑰：" + realStripeKey,
@@ -248,12 +249,12 @@ class PatternRuleUseCaseTests {
         ));
 
         // 123456789018：加權和=212，212%11=3，11-3=8（合法）
-        InspectionGottenResult validJp = inspectTextUseCase.execute(new InspectTextCommand(
+        TextInspectedResult validJp = inspectTextUseCase.execute(new InspectTextCommand(
                 null, ContentChannel.TEXT, "My Number 123456789018", false, "jp-valid"));
         assertThat(validJp.action()).isEqualTo(DispositionAction.BLOCK);
 
         // 123456789019：檢核碼錯誤（應淘汰 ALLOW）
-        InspectionGottenResult invalidJp = inspectTextUseCase.execute(new InspectTextCommand(
+        TextInspectedResult invalidJp = inspectTextUseCase.execute(new InspectTextCommand(
                 null, ContentChannel.TEXT, "My Number 123456789019", false, "jp-invalid"));
         assertThat(invalidJp.action()).isEqualTo(DispositionAction.ALLOW);
 
@@ -273,11 +274,11 @@ class PatternRuleUseCaseTests {
                 true
         ));
 
-        InspectionGottenResult validDeIban = inspectTextUseCase.execute(new InspectTextCommand(
+        TextInspectedResult validDeIban = inspectTextUseCase.execute(new InspectTextCommand(
                 null, ContentChannel.TEXT, "IBAN DE89370400440532013000", false, "iban-valid"));
         assertThat(validDeIban.action()).isEqualTo(DispositionAction.BLOCK);
 
-        InspectionGottenResult badChecksumIban = inspectTextUseCase.execute(new InspectTextCommand(
+        TextInspectedResult badChecksumIban = inspectTextUseCase.execute(new InspectTextCommand(
                 null, ContentChannel.TEXT, "IBAN DE89370400440532013001", false, "iban-bad"));
         assertThat(badChecksumIban.action()).isEqualTo(DispositionAction.ALLOW);
 
@@ -297,11 +298,11 @@ class PatternRuleUseCaseTests {
                 true
         ));
 
-        InspectionGottenResult hitCidr = inspectTextUseCase.execute(new InspectTextCommand(
+        TextInspectedResult hitCidr = inspectTextUseCase.execute(new InspectTextCommand(
                 null, ContentChannel.TEXT, "VPC 節點 100.64.12.34", false, "cidr-hit"));
         assertThat(hitCidr.action()).isEqualTo(DispositionAction.BLOCK);
 
-        InspectionGottenResult missCidr = inspectTextUseCase.execute(new InspectTextCommand(
+        TextInspectedResult missCidr = inspectTextUseCase.execute(new InspectTextCommand(
                 null, ContentChannel.TEXT, "外部節點 100.128.0.1", false, "cidr-miss"));
         assertThat(missCidr.action()).isEqualTo(DispositionAction.ALLOW);
 

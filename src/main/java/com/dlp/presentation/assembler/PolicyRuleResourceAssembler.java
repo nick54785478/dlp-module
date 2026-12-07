@@ -1,7 +1,7 @@
 package com.dlp.presentation.assembler;
 
 import com.dlp.application.shared.command.UpsertPolicyRuleCommand;
-import com.dlp.application.shared.dto.PolicyRuleOverrideGottenResult;
+import com.dlp.application.shared.dto.PolicyRuleUpsertedResult;
 import com.dlp.application.shared.vo.PolicyId;
 import com.dlp.application.shared.vo.SensitivityType;
 import com.dlp.application.shared.view.PolicyRuleOverrideGottenView;
@@ -54,7 +54,7 @@ public class PolicyRuleResourceAssembler {
      * @param result 策略規則覆寫 DTO
      * @return 儲存完成回應載體
      */
-    public PolicyRuleUpsertedResource toUpsertedResource(PolicyRuleOverrideGottenResult result) {
+    public PolicyRuleUpsertedResource toUpsertedResource(PolicyRuleUpsertedResult result) {
         Objects.requireNonNull(result, "result must not be null");
         return new PolicyRuleUpsertedResource(
                 result.ruleId().value(),

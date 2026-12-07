@@ -1,7 +1,7 @@
 package com.dlp.application.port.in;
 
 import com.dlp.application.shared.command.CreatePolicyCommand;
-import com.dlp.application.shared.dto.PolicyGottenResult;
+import com.dlp.application.shared.dto.PolicyCreatedResult;
 
 /**
  * 建立 DLP 防護策略入站埠（Inbound Port / Use Case）。
@@ -16,5 +16,5 @@ public interface CreatePolicyUseCase {
      * @param command 建立策略命令物件
      * @return 已建立之防護策略結果 DTO
      */
-    PolicyGottenResult execute(CreatePolicyCommand command);
+    PolicyCreatedResult execute(CreatePolicyCommand command);
 }

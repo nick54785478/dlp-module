@@ -1,6 +1,8 @@
 package com.dlp.application.assembler;
 
+import com.dlp.application.shared.command.SavePolicyRuleCommand;
 import com.dlp.application.shared.dto.PolicyRuleOverrideGottenResult;
+import com.dlp.application.shared.dto.PolicyRuleUpsertedResult;
 import com.dlp.application.shared.vo.PolicyId;
 import com.dlp.application.shared.view.PolicyRuleOverrideGottenView;
 import com.dlp.application.shared.view.PolicyRuleOverrideSearchedView;
@@ -16,6 +18,27 @@ import org.springframework.stereotype.Component;
  */
 @Component
 public class PolicyRuleDtoAssembler {
+
+    /**
+     * 將持久化寫入命令組裝為策略級規則覆寫儲存完成結果 DTO。
+     *
+     * @param command 已完成持久化之策略規則覆寫命令
+     * @return 策略級規則覆寫儲存完成結果 DTO
+     */
+    public PolicyRuleUpsertedResult toUpsertedResult(SavePolicyRuleCommand command) {
+        Objects.requireNonNull(command, "command must not be null");
+        return new PolicyRuleUpsertedResult(
+                command.ruleId(),
+                command.policyId(),
+                command.sensitivityType(),
+                command.enabled(),
+                command.baseScore(),
+                command.validationBoostScore(),
+                command.contextBoostScore(),
+                command.contextKeywords() == null ? List.of() : List.copyOf(command.contextKeywords()),
+                command.updatedAt()
+        );
+    }
 
     /**
      * 將單筆策略規則覆寫 DTO 轉換為唯讀投影視圖。

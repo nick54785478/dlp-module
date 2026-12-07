@@ -17,11 +17,12 @@ import com.dlp.application.port.out.SemanticReviewerPort;
 import com.dlp.application.shared.command.InspectDocumentCommand;
 import com.dlp.application.shared.command.InspectTextCommand;
 import com.dlp.application.shared.dto.DetectionFindingGottenResult;
+import com.dlp.application.shared.dto.DocumentInspectedResult;
 import com.dlp.application.shared.dto.ExtractedContentGottenResult;
-import com.dlp.application.shared.dto.InspectionGottenResult;
 import com.dlp.application.shared.dto.PolicyGottenResult;
 import com.dlp.application.shared.dto.PolicyRuleOverrideGottenResult;
 import com.dlp.application.shared.dto.ProtectionGottenResult;
+import com.dlp.application.shared.dto.TextInspectedResult;
 import com.dlp.application.shared.exception.DocumentExtractionException;
 import com.dlp.application.shared.exception.DocumentExtractionException.Reason;
 import com.dlp.application.shared.exception.PolicyNotFoundException;
@@ -146,13 +147,13 @@ public class InspectionCommandService implements InspectTextUseCase, InspectDocu
      * 執行純文字機敏資料分層掃描、處置與去敏稽核紀錄。
      *
      * @param command 純文字掃描命令物件，包含待掃描文本、管道、目標策略與追蹤識別碼
-     * @return 掃描檢查執行結果 DTO，包含最終處置動作、達標命中明細與處置後文字
+     * @return 純文字掃描完成結果 DTO，包含最終處置動作、達標命中明細與處置後文字
      * @throws NullPointerException          當 {@code command} 為 {@code null} 時拋出
      * @throws PolicyNotFoundException       當指定策略不存在或系統無預設啟用策略時拋出
      * @throws UnsupportedOperationException 當策略決策為 {@code DELEGATE_ENCRYPT} 但尚未配置外部 KMS 適配器時拋出
      */
     @Override
-    public InspectionGottenResult execute(InspectTextCommand command) {
+    public TextInspectedResult execute(InspectTextCommand command) {
         Objects.requireNonNull(command, "command must not be null");
 
         InspectionId inspectionId = new InspectionId("insp-" + UUID.randomUUID());
@@ -161,7 +162,7 @@ public class InspectionCommandService implements InspectTextUseCase, InspectDocu
         String content = command.content() == null ? "" : command.content();
 
         PolicyGottenResult policy = resolvePolicy(command.policyId());
-        return inspectPreparedContent(
+        InspectionOutcome outcome = inspectPreparedContent(
             policy,
             channel,
             TEXT_PLAIN_MIME,
@@ -171,19 +172,28 @@ public class InspectionCommandService implements InspectTextUseCase, InspectDocu
             inspectionId,
             now
         );
+        return inspectionDtoAssembler.toTextInspectedResult(
+            outcome.inspectionId(),
+            outcome.action(),
+            outcome.highestScore(),
+            outcome.findings(),
+            outcome.processedContent(),
+            outcome.detectedMimeType(),
+            outcome.inspectedAt()
+        );
     }
 
     /**
      * 執行文件檔案真實格式辨識、純文字抽取、分層機敏偵測與去敏稽核。
      *
      * @param command 文件掃描命令物件
-     * @return 掃描檢查執行結果 DTO（包含真實 {@code detectedMimeType}、處置動作與命中明細）
+     * @return 文件檔案掃描完成結果 DTO（包含檔名、真實 {@code detectedMimeType}、處置動作與命中明細）
      * @throws NullPointerException        當 {@code command} 為 {@code null} 時拋出
      * @throws DocumentExtractionException 當檔案為空、超過體積／深度上限或疑似 ZIP Bomb 時拋出
      * @throws PolicyNotFoundException     當指定策略不存在或系統未配置預設啟用策略時拋出
      */
     @Override
-    public InspectionGottenResult execute(InspectDocumentCommand command) {
+    public DocumentInspectedResult execute(InspectDocumentCommand command) {
         Objects.requireNonNull(command, "command must not be null");
         if (command.rawContent() == null || command.rawContent().length == 0) {
             throw new DocumentExtractionException(Reason.EMPTY_DOCUMENT, "Uploaded document must not be empty");
@@ -195,8 +205,9 @@ public class InspectionCommandService implements InspectTextUseCase, InspectDocu
 
         // 先載入策略；若策略停用則直接短路放行，省去檔案解析與解壓縮開銷
         PolicyGottenResult policy = resolvePolicy(command.policyId());
+        InspectionOutcome outcome;
         if (!policy.enabled()) {
-            return inspectPreparedContent(
+            outcome = inspectPreparedContent(
                 policy,
                 channel,
                 FALLBACK_BINARY_MIME,
@@ -206,26 +217,36 @@ public class InspectionCommandService implements InspectTextUseCase, InspectDocu
                 inspectionId,
                 now
             );
+        } else {
+            // 依 Magic Bytes 辨識真實格式並抽取純文字（內含大檔與 ZIP Bomb 防護）
+            ExtractedContentGottenResult extracted = contentExtractorPort.extract(
+                command.rawContent(),
+                command.fileName()
+            );
+            String detectedMime = (extracted.detectedMimeType() == null || extracted.detectedMimeType().isBlank())
+                ? FALLBACK_BINARY_MIME
+                : extracted.detectedMimeType();
+
+            outcome = inspectPreparedContent(
+                policy,
+                channel,
+                detectedMime,
+                extracted.extractedText(),
+                command.enableL2AiCheck(),
+                command.traceId(),
+                inspectionId,
+                now
+            );
         }
-
-        // 依 Magic Bytes 辨識真實格式並抽取純文字（內含大檔與 ZIP Bomb 防護）
-        ExtractedContentGottenResult extracted = contentExtractorPort.extract(
-            command.rawContent(),
-            command.fileName()
-        );
-        String detectedMime = (extracted.detectedMimeType() == null || extracted.detectedMimeType().isBlank())
-            ? FALLBACK_BINARY_MIME
-            : extracted.detectedMimeType();
-
-        return inspectPreparedContent(
-            policy,
-            channel,
-            detectedMime,
-            extracted.extractedText(),
-            command.enableL2AiCheck(),
-            command.traceId(),
-            inspectionId,
-            now
+        return inspectionDtoAssembler.toDocumentInspectedResult(
+            outcome.inspectionId(),
+            command.fileName(),
+            outcome.detectedMimeType(),
+            outcome.action(),
+            outcome.highestScore(),
+            outcome.findings(),
+            outcome.processedContent(),
+            outcome.inspectedAt()
         );
     }
 
@@ -259,7 +280,7 @@ public class InspectionCommandService implements InspectTextUseCase, InspectDocu
      * @param now              掃描時間戳記
      * @return 掃描檢查執行結果 DTO
      */
-    private InspectionGottenResult inspectPreparedContent(
+    private InspectionOutcome inspectPreparedContent(
         PolicyGottenResult policy,
         ContentChannel channel,
         String detectedMimeType,
@@ -271,7 +292,7 @@ public class InspectionCommandService implements InspectTextUseCase, InspectDocu
     ) {
         String safeContent = content == null ? "" : content;
         if (!policy.enabled() || safeContent.isEmpty()) {
-            return inspectionDtoAssembler.toResult(
+            return new InspectionOutcome(
                 inspectionId,
                 DispositionAction.ALLOW,
                 0.0,
@@ -317,7 +338,7 @@ public class InspectionCommandService implements InspectTextUseCase, InspectDocu
             ));
         }
 
-        return inspectionDtoAssembler.toResult(
+        return new InspectionOutcome(
             inspectionId,
             action,
             highestScore,
@@ -326,6 +347,17 @@ public class InspectionCommandService implements InspectTextUseCase, InspectDocu
             detectedMimeType,
             now
         );
+    }
+
+    private record InspectionOutcome(
+        InspectionId inspectionId,
+        DispositionAction action,
+        double highestScore,
+        List<DetectionFindingGottenResult> findings,
+        String processedContent,
+        String detectedMimeType,
+        Instant inspectedAt
+    ) {
     }
 
     /**

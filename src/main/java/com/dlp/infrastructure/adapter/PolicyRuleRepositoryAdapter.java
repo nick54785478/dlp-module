@@ -1,6 +1,7 @@
 package com.dlp.infrastructure.adapter;
 
 import com.dlp.application.port.out.PolicyRuleRepositoryPort;
+import com.dlp.application.shared.command.SavePolicyRuleCommand;
 import com.dlp.application.shared.dto.PolicyRuleOverrideGottenResult;
 import com.dlp.application.shared.vo.PolicyId;
 import com.dlp.application.shared.vo.RuleId;
@@ -40,34 +41,32 @@ public class PolicyRuleRepositoryAdapter implements PolicyRuleRepositoryPort {
     /**
      * 儲存或更新策略級規則覆寫，並於落盤後立即淘汰所屬策略之記憶體快取。
      *
-     * @param override 欲儲存之策略規則覆寫 DTO
-     * @return 儲存完成之最新策略規則覆寫 DTO
+     * @param command 欲儲存之策略規則覆寫寫入命令
      */
     @Override
-    public PolicyRuleOverrideGottenResult save(PolicyRuleOverrideGottenResult override) {
-        Objects.requireNonNull(override, "override must not be null");
-        String policyIdValue = override.policyId().value();
-        String typeName = override.sensitivityType().name();
-        Instant timestamp = override.updatedAt() == null ? Instant.now() : override.updatedAt();
+    public void save(SavePolicyRuleCommand command) {
+        Objects.requireNonNull(command, "command must not be null");
+        String policyIdValue = command.policyId().value();
+        String typeName = command.sensitivityType().name();
+        Instant timestamp = command.updatedAt() == null ? Instant.now() : command.updatedAt();
 
         PolicyRuleEntity entity = policyRuleJpaRepository
                 .findByPolicyIdAndSensitivityType(policyIdValue, typeName)
-                .map(existing -> applyUpdate(existing, override, timestamp))
+                .map(existing -> applyUpdate(existing, command, timestamp))
                 .orElseGet(() -> PolicyRuleEntity.create(
-                        override.ruleId().value(),
+                        command.ruleId().value(),
                         policyIdValue,
                         typeName,
-                        override.enabled(),
-                        override.baseScore(),
-                        override.validationBoostScore(),
-                        override.contextKeywords(),
-                        override.contextBoostScore(),
+                        command.enabled(),
+                        command.baseScore(),
+                        command.validationBoostScore(),
+                        command.contextKeywords(),
+                        command.contextBoostScore(),
                         timestamp
                 ));
 
-        PolicyRuleEntity saved = policyRuleJpaRepository.saveAndFlush(entity);
+        policyRuleJpaRepository.saveAndFlush(entity);
         policyCache.remove(policyIdValue);
-        return toResult(saved);
     }
 
     /**
@@ -130,17 +129,17 @@ public class PolicyRuleRepositoryAdapter implements PolicyRuleRepositoryPort {
 
     private static PolicyRuleEntity applyUpdate(
             PolicyRuleEntity existing,
-            PolicyRuleOverrideGottenResult override,
+            SavePolicyRuleCommand command,
             Instant timestamp
     ) {
         existing.updateScoring(
-                override.baseScore(),
-                override.validationBoostScore(),
-                override.contextBoostScore(),
+                command.baseScore(),
+                command.validationBoostScore(),
+                command.contextBoostScore(),
                 timestamp
         );
-        existing.replaceContextKeywords(override.contextKeywords(), timestamp);
-        if (override.enabled()) {
+        existing.replaceContextKeywords(command.contextKeywords(), timestamp);
+        if (command.enabled()) {
             existing.enable(timestamp);
         } else {
             existing.disable(timestamp);

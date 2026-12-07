@@ -1,10 +1,15 @@
 package com.dlp.application.assembler;
 
+import com.dlp.application.shared.command.SaveEdmFingerprintCommand;
+import com.dlp.application.shared.dto.EdmFingerprintCreatedResult;
 import com.dlp.application.shared.dto.EdmFingerprintGottenResult;
+import com.dlp.application.shared.dto.EdmFingerprintImportedResult;
 import com.dlp.application.shared.dto.EdmFingerprintSearchedResult;
+import com.dlp.application.shared.dto.EdmFingerprintUpdatedResult;
 import com.dlp.application.shared.view.EdmFingerprintGottenView;
 import com.dlp.application.shared.view.EdmFingerprintSearchedView;
 import java.util.List;
+import java.util.Objects;
 import org.springframework.stereotype.Component;
 
 /**
@@ -15,6 +20,71 @@ import org.springframework.stereotype.Component;
  */
 @Component
 public class EdmFingerprintDtoAssembler {
+
+    /**
+     * 將新建持久化命令組裝為 EDM 指紋建立完成結果 DTO（不含明文）。
+     *
+     * @param command 已完成持久化之指紋寫入命令
+     * @return 指紋建立完成結果 DTO
+     */
+    public EdmFingerprintCreatedResult toCreatedResult(SaveEdmFingerprintCommand command) {
+        Objects.requireNonNull(command, "command must not be null");
+        return new EdmFingerprintCreatedResult(
+                command.fingerprintId(),
+                command.fingerprintHash(),
+                command.datasetName(),
+                command.externalRefId(),
+                command.maskedHint(),
+                command.description(),
+                command.builtIn(),
+                command.enabled(),
+                command.updatedAt()
+        );
+    }
+
+    /**
+     * 將更新持久化命令組裝為 EDM 指紋更新完成結果 DTO（不含明文）。
+     *
+     * @param command 已完成持久化之指紋寫入命令
+     * @return 指紋更新完成結果 DTO
+     */
+    public EdmFingerprintUpdatedResult toUpdatedResult(SaveEdmFingerprintCommand command) {
+        Objects.requireNonNull(command, "command must not be null");
+        return new EdmFingerprintUpdatedResult(
+                command.fingerprintId(),
+                command.fingerprintHash(),
+                command.datasetName(),
+                command.externalRefId(),
+                command.maskedHint(),
+                command.description(),
+                command.builtIn(),
+                command.enabled(),
+                command.updatedAt()
+        );
+    }
+
+    /**
+     * 組裝批次匯入完成統計結果 DTO。
+     *
+     * @param datasetName             本次匯入歸屬之資料集分類
+     * @param importedCount           成功新增入庫筆數
+     * @param skippedDuplicateCount   略過重複筆數
+     * @param totalActiveFingerprints 目前線上啟用中之指紋總筆數
+     * @return 批次匯入完成結果 DTO
+     */
+    public EdmFingerprintImportedResult toImportedResult(
+            String datasetName,
+            int importedCount,
+            int skippedDuplicateCount,
+            int totalActiveFingerprints
+    ) {
+        return new EdmFingerprintImportedResult(
+                datasetName,
+                importedCount,
+                skippedDuplicateCount,
+                totalActiveFingerprints
+        );
+    }
 
     /**
      * 將單筆 EDM 指紋 DTO 轉換為查詢視圖。

@@ -1,7 +1,7 @@
 package com.dlp.application.port.in;
 
 import com.dlp.application.shared.command.UpdateEdmFingerprintCommand;
-import com.dlp.application.shared.dto.EdmFingerprintGottenResult;
+import com.dlp.application.shared.dto.EdmFingerprintUpdatedResult;
 
 /**
  * 更新既有 EDM 指紋中繼資料與啟停狀態入站埠（Inbound Port / UseCase）。
@@ -14,5 +14,5 @@ public interface UpdateEdmFingerprintUseCase {
      * @param command 更新指紋命令物件
      * @return 更新完成之指紋 DTO
      */
-    EdmFingerprintGottenResult execute(UpdateEdmFingerprintCommand command);
+    EdmFingerprintUpdatedResult execute(UpdateEdmFingerprintCommand command);
 }

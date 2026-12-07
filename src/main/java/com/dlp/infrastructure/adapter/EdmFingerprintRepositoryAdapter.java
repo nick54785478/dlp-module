@@ -1,6 +1,7 @@
 package com.dlp.infrastructure.adapter;
 
 import com.dlp.application.port.out.EdmFingerprintRepositoryPort;
+import com.dlp.application.shared.command.SaveEdmFingerprintCommand;
 import com.dlp.application.shared.dto.EdmFingerprintGottenResult;
 import com.dlp.application.shared.dto.EdmFingerprintSearchedResult;
 import com.dlp.application.shared.query.ListEdmFingerprintQuery;
@@ -35,38 +36,36 @@ public class EdmFingerprintRepositoryAdapter implements EdmFingerprintRepository
     }
 
     @Override
-    public EdmFingerprintGottenResult save(EdmFingerprintGottenResult fingerprint) {
-        Objects.requireNonNull(fingerprint, "fingerprint must not be null");
-        Instant timestamp = fingerprint.updatedAt() == null ? Instant.now() : fingerprint.updatedAt();
-        EdmFingerprintEntity entity = repository.findById(fingerprint.fingerprintId().value())
+    public void save(SaveEdmFingerprintCommand command) {
+        Objects.requireNonNull(command, "command must not be null");
+        Instant timestamp = command.updatedAt() == null ? Instant.now() : command.updatedAt();
+        EdmFingerprintEntity entity = repository.findById(command.fingerprintId().value())
                 .map(existing -> {
                     existing.updateMetadata(
-                            fingerprint.datasetName(),
-                            fingerprint.externalRefId(),
-                            fingerprint.maskedHint(),
-                            fingerprint.description(),
-                            fingerprint.enabled(),
+                            command.datasetName(),
+                            command.externalRefId(),
+                            command.maskedHint(),
+                            command.description(),
+                            command.enabled(),
                             timestamp
                     );
                     return existing;
                 })
-                .orElseGet(() -> toNewEntity(fingerprint, timestamp));
-        EdmFingerprintEntity saved = repository.saveAndFlush(entity);
-        return toResult(saved);
+                .orElseGet(() -> toNewEntity(command, timestamp));
+        repository.saveAndFlush(entity);
     }
 
     @Override
-    public List<EdmFingerprintGottenResult> saveAll(List<EdmFingerprintGottenResult> fingerprints) {
-        if (fingerprints == null || fingerprints.isEmpty()) {
-            return List.of();
+    public void saveAll(List<SaveEdmFingerprintCommand> commands) {
+        if (commands == null || commands.isEmpty()) {
+            return;
         }
         Instant now = Instant.now();
-        List<EdmFingerprintEntity> entities = fingerprints.stream()
+        List<EdmFingerprintEntity> entities = commands.stream()
                 .filter(Objects::nonNull)
                 .map(item -> toNewEntity(item, item.updatedAt() == null ? now : item.updatedAt()))
                 .toList();
-        List<EdmFingerprintEntity> saved = repository.saveAllAndFlush(entities);
-        return saved.stream().map(this::toResult).toList();
+        repository.saveAllAndFlush(entities);
     }
 
     @Override
@@ -121,7 +120,7 @@ public class EdmFingerprintRepositoryAdapter implements EdmFingerprintRepository
         repository.flush();
     }
 
-    private static EdmFingerprintEntity toNewEntity(EdmFingerprintGottenResult item, Instant timestamp) {
+    private static EdmFingerprintEntity toNewEntity(SaveEdmFingerprintCommand item, Instant timestamp) {
         return EdmFingerprintEntity.create(
                 item.fingerprintId().value(),
                 item.fingerprintHash(),

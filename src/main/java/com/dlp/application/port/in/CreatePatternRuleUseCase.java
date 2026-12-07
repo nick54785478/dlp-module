@@ -1,7 +1,7 @@
 package com.dlp.application.port.in;
 
 import com.dlp.application.shared.command.CreatePatternRuleCommand;
-import com.dlp.application.shared.dto.PatternRuleGottenResult;
+import com.dlp.application.shared.dto.PatternRuleCreatedResult;
 
 /**
  * 建立自訂 L1 正則偵測規則入站埠（Inbound Port / UseCase）。
@@ -17,5 +17,5 @@ public interface CreatePatternRuleUseCase {
      * @param command 建立正則規則命令物件
      * @return 建立完成之正則規則 DTO
      */
-    PatternRuleGottenResult execute(CreatePatternRuleCommand command);
+    PatternRuleCreatedResult execute(CreatePatternRuleCommand command);
 }

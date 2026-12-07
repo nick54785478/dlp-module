@@ -1,6 +1,7 @@
 package com.dlp.infrastructure.adapter;
 
 import com.dlp.application.port.out.DictionaryKeywordRepositoryPort;
+import com.dlp.application.shared.command.SaveDictionaryKeywordCommand;
 import com.dlp.application.shared.dto.DictionaryKeywordGottenResult;
 import com.dlp.application.shared.dto.DictionaryKeywordSearchedResult;
 import com.dlp.application.shared.query.ListDictionaryKeywordQuery;
@@ -35,32 +36,31 @@ public class DictionaryKeywordRepositoryAdapter implements DictionaryKeywordRepo
     }
 
     @Override
-    public DictionaryKeywordGottenResult save(DictionaryKeywordGottenResult keyword) {
-        Objects.requireNonNull(keyword, "keyword must not be null");
-        Instant timestamp = keyword.updatedAt() == null ? Instant.now() : keyword.updatedAt();
-        DictionaryKeywordEntity entity = repository.findById(keyword.keywordId().value())
+    public void save(SaveDictionaryKeywordCommand command) {
+        Objects.requireNonNull(command, "command must not be null");
+        Instant timestamp = command.updatedAt() == null ? Instant.now() : command.updatedAt();
+        DictionaryKeywordEntity entity = repository.findById(command.keywordId().value())
                 .map(existing -> {
                     existing.updateDefinition(
-                            keyword.category(),
-                            keyword.confidenceScore(),
-                            keyword.description(),
-                            keyword.enabled(),
+                            command.category(),
+                            command.confidenceScore(),
+                            command.description(),
+                            command.enabled(),
                             timestamp
                     );
                     return existing;
                 })
                 .orElseGet(() -> DictionaryKeywordEntity.create(
-                        keyword.keywordId().value(),
-                        keyword.keyword(),
-                        keyword.category(),
-                        keyword.confidenceScore(),
-                        keyword.description(),
-                        keyword.builtIn(),
-                        keyword.enabled(),
+                        command.keywordId().value(),
+                        command.keyword(),
+                        command.category(),
+                        command.confidenceScore(),
+                        command.description(),
+                        command.builtIn(),
+                        command.enabled(),
                         timestamp
                 ));
-        DictionaryKeywordEntity saved = repository.saveAndFlush(entity);
-        return toResult(saved);
+        repository.saveAndFlush(entity);
     }
 
     @Override

@@ -12,9 +12,9 @@ import com.dlp.application.shared.command.CreatePolicyCommand;
 import com.dlp.application.shared.command.DeletePolicyRuleCommand;
 import com.dlp.application.shared.command.InspectTextCommand;
 import com.dlp.application.shared.command.UpsertPolicyRuleCommand;
-import com.dlp.application.shared.dto.InspectionGottenResult;
-import com.dlp.application.shared.dto.PolicyGottenResult;
-import com.dlp.application.shared.dto.PolicyRuleOverrideGottenResult;
+import com.dlp.application.shared.dto.PolicyCreatedResult;
+import com.dlp.application.shared.dto.PolicyRuleUpsertedResult;
+import com.dlp.application.shared.dto.TextInspectedResult;
 import com.dlp.application.shared.exception.PolicyNotFoundException;
 import com.dlp.application.shared.exception.PolicyRuleNotFoundException;
 import com.dlp.application.shared.query.ListPolicyRuleQuery;
@@ -104,16 +104,16 @@ class PolicyRuleOverrideUseCaseTests {
      */
     @Test
     void shouldApplyPolicyScoreOverrideWithoutAffectingDefaultPolicy() {
-        PolicyGottenResult financePolicy = createCustomPolicy("finance-ubn-strict-policy");
+        PolicyCreatedResult financePolicy = createCustomPolicy("finance-ubn-strict-policy");
         String text = "單據 24536806 確認";
 
         // 預設策略：無上下文統編 0.30 + 0.30 = 0.60 → AUDIT
-        InspectionGottenResult defaultBefore = inspect(null, text);
+        TextInspectedResult defaultBefore = inspect(null, text);
         assertThat(defaultBefore.action()).isEqualTo(DispositionAction.AUDIT);
         assertThat(defaultBefore.highestScore()).isEqualTo(0.6);
 
         // 對財務策略覆寫 TW_UNIFIED_BUSINESS_NO 分數（0.55 + 0.40 = 0.95 >= 0.90 → BLOCK）
-        PolicyRuleOverrideGottenResult saved = upsertPolicyRuleUseCase.execute(new UpsertPolicyRuleCommand(
+        PolicyRuleUpsertedResult saved = upsertPolicyRuleUseCase.execute(new UpsertPolicyRuleCommand(
                 financePolicy.policyId(),
                 SensitivityType.TW_UNIFIED_BUSINESS_NO,
                 true,
@@ -125,12 +125,12 @@ class PolicyRuleOverrideUseCaseTests {
         assertThat(saved.sensitivityType()).isEqualTo(SensitivityType.TW_UNIFIED_BUSINESS_NO);
         assertThat(saved.baseScore()).isEqualTo(0.55);
 
-        InspectionGottenResult financeResult = inspect(financePolicy.policyId(), text);
+        TextInspectedResult financeResult = inspect(financePolicy.policyId(), text);
         assertThat(financeResult.action()).isEqualTo(DispositionAction.BLOCK);
         assertThat(financeResult.highestScore()).isEqualTo(0.95);
 
         // 確認預設策略完全不受影響
-        InspectionGottenResult defaultAfter = inspect(null, text);
+        TextInspectedResult defaultAfter = inspect(null, text);
         assertThat(defaultAfter.action()).isEqualTo(DispositionAction.AUDIT);
         assertThat(defaultAfter.highestScore()).isEqualTo(0.6);
     }
@@ -144,7 +144,7 @@ class PolicyRuleOverrideUseCaseTests {
      */
     @Test
     void shouldFallbackToGlobalKeywordsWhenEmptyAndReplaceWhenNonEmpty() {
-        PolicyGottenResult customPolicy = createCustomPolicy("keyword-semantics-policy");
+        PolicyCreatedResult customPolicy = createCustomPolicy("keyword-semantics-policy");
         String withGlobalKeyword = "客戶統編 24536806 請查收";
         String withCustomKeyword = "報銷單 24536806 請查收";
 
@@ -159,7 +159,7 @@ class PolicyRuleOverrideUseCaseTests {
                 List.of()
         ));
 
-        InspectionGottenResult fallbackHit = inspect(customPolicy.policyId(), withGlobalKeyword);
+        TextInspectedResult fallbackHit = inspect(customPolicy.policyId(), withGlobalKeyword);
         assertThat(fallbackHit.highestScore()).isEqualTo(0.95);
         assertThat(fallbackHit.action()).isEqualTo(DispositionAction.BLOCK);
 
@@ -174,11 +174,11 @@ class PolicyRuleOverrideUseCaseTests {
                 List.of("報銷單")
         ));
 
-        InspectionGottenResult customHit = inspect(customPolicy.policyId(), withCustomKeyword);
+        TextInspectedResult customHit = inspect(customPolicy.policyId(), withCustomKeyword);
         assertThat(customHit.highestScore()).isEqualTo(0.95);
         assertThat(customHit.action()).isEqualTo(DispositionAction.BLOCK);
 
-        InspectionGottenResult globalWordNoLongerBoosted = inspect(customPolicy.policyId(), withGlobalKeyword);
+        TextInspectedResult globalWordNoLongerBoosted = inspect(customPolicy.policyId(), withGlobalKeyword);
         assertThat(globalWordNoLongerBoosted.highestScore()).isEqualTo(0.5);
         assertThat(globalWordNoLongerBoosted.action()).isEqualTo(DispositionAction.AUDIT);
     }
@@ -192,7 +192,7 @@ class PolicyRuleOverrideUseCaseTests {
      */
     @Test
     void shouldSkipTypeWhenOverrideDisabledAndRestoreGlobalDefaultsAfterDelete() {
-        PolicyGottenResult customPolicy = createCustomPolicy("email-toggle-policy");
+        PolicyCreatedResult customPolicy = createCustomPolicy("email-toggle-policy");
         String emailText = "聯絡方式 alice.chen@example.com 請確認";
 
         // 停用 EMAIL 覆寫
@@ -211,7 +211,7 @@ class PolicyRuleOverrideUseCaseTests {
         assertThat(listed.totalCount()).isEqualTo(1);
         assertThat(listed.items().get(0).enabled()).isFalse();
 
-        InspectionGottenResult skipped = inspect(customPolicy.policyId(), emailText);
+        TextInspectedResult skipped = inspect(customPolicy.policyId(), emailText);
         assertThat(skipped.action()).isEqualTo(DispositionAction.ALLOW);
         assertThat(skipped.findings()).isEmpty();
 
@@ -225,7 +225,7 @@ class PolicyRuleOverrideUseCaseTests {
                 new ListPolicyRuleQuery(customPolicy.policyId()));
         assertThat(afterDelete.totalCount()).isZero();
 
-        InspectionGottenResult restored = inspect(customPolicy.policyId(), emailText);
+        TextInspectedResult restored = inspect(customPolicy.policyId(), emailText);
         assertThat(restored.action()).isEqualTo(DispositionAction.MASK);
         assertThat(restored.highestScore()).isEqualTo(0.7);
     }
@@ -248,13 +248,13 @@ class PolicyRuleOverrideUseCaseTests {
         assertThatThrownBy(() -> listPolicyRuleUseCase.execute(new ListPolicyRuleQuery(missingPolicy)))
                 .isInstanceOf(PolicyNotFoundException.class);
 
-        PolicyGottenResult customPolicy = createCustomPolicy("empty-override-policy");
+        PolicyCreatedResult customPolicy = createCustomPolicy("empty-override-policy");
         assertThatThrownBy(() -> deletePolicyRuleUseCase.execute(
                 new DeletePolicyRuleCommand(customPolicy.policyId(), SensitivityType.INTERNAL_IP)))
                 .isInstanceOf(PolicyRuleNotFoundException.class);
     }
 
-    private PolicyGottenResult createCustomPolicy(String name) {
+    private PolicyCreatedResult createCustomPolicy(String name) {
         return createPolicyUseCase.execute(new CreatePolicyCommand(
                 name,
                 "策略級覆寫整合測試策略",
@@ -270,7 +270,7 @@ class PolicyRuleOverrideUseCaseTests {
         ));
     }
 
-    private InspectionGottenResult inspect(PolicyId policyId, String text) {
+    private TextInspectedResult inspect(PolicyId policyId, String text) {
         return inspectTextUseCase.execute(new InspectTextCommand(
                 policyId,
                 ContentChannel.TEXT,

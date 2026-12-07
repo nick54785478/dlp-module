@@ -9,7 +9,8 @@ import com.dlp.application.port.in.ListPolicyUseCase;
 import com.dlp.application.port.in.UpdatePolicyUseCase;
 import com.dlp.application.shared.command.CreatePolicyCommand;
 import com.dlp.application.shared.command.UpdatePolicyCommand;
-import com.dlp.application.shared.dto.PolicyGottenResult;
+import com.dlp.application.shared.dto.PolicyCreatedResult;
+import com.dlp.application.shared.dto.PolicyUpdatedResult;
 import com.dlp.application.shared.exception.DuplicatePolicyNameException;
 import com.dlp.application.shared.exception.PolicyNotFoundException;
 import com.dlp.application.shared.query.GetPolicyQuery;
@@ -75,7 +76,7 @@ class PolicyUseCaseTests {
      */
     @Test
     void shouldCreateGetListAndUpdatePolicySuccessfully() {
-        PolicyGottenResult created = createPolicyUseCase.execute(new CreatePolicyCommand(
+        PolicyCreatedResult created = createPolicyUseCase.execute(new CreatePolicyCommand(
                 "strict-llm-guard",
                 "LLM 提示詞嚴格防護策略",
                 true,
@@ -94,7 +95,7 @@ class PolicyUseCaseTests {
         assertThat(searched.totalCount()).isEqualTo(1);
         assertThat(searched.items().get(0).policyId()).isEqualTo(created.policyId().value());
 
-        PolicyGottenResult updated = updatePolicyUseCase.execute(new UpdatePolicyCommand(
+        PolicyUpdatedResult updated = updatePolicyUseCase.execute(new UpdatePolicyCommand(
                 created.policyId(),
                 "strict-llm-guard-v2",
                 "更新後之 LLM 防護策略",

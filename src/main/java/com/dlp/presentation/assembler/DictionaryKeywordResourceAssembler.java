@@ -2,7 +2,8 @@ package com.dlp.presentation.assembler;
 
 import com.dlp.application.shared.command.CreateDictionaryKeywordCommand;
 import com.dlp.application.shared.command.UpdateDictionaryKeywordCommand;
-import com.dlp.application.shared.dto.DictionaryKeywordGottenResult;
+import com.dlp.application.shared.dto.DictionaryKeywordCreatedResult;
+import com.dlp.application.shared.dto.DictionaryKeywordUpdatedResult;
 import com.dlp.application.shared.vo.DictionaryKeywordId;
 import com.dlp.application.shared.view.DictionaryKeywordGottenView;
 import com.dlp.application.shared.view.DictionaryKeywordSearchedView;
@@ -66,7 +67,7 @@ public class DictionaryKeywordResourceAssembler {
      * @param result 敏感詞彙 DTO
      * @return 建立完成回應載體
      */
-    public DictionaryKeywordCreatedResource toCreatedResource(DictionaryKeywordGottenResult result) {
+    public DictionaryKeywordCreatedResource toCreatedResource(DictionaryKeywordCreatedResult result) {
         Objects.requireNonNull(result, "result must not be null");
         return new DictionaryKeywordCreatedResource(
                 result.keywordId().value(),
@@ -86,7 +87,7 @@ public class DictionaryKeywordResourceAssembler {
      * @param result 敏感詞彙 DTO
      * @return 更新完成回應載體
      */
-    public DictionaryKeywordUpdatedResource toUpdatedResource(DictionaryKeywordGottenResult result) {
+    public DictionaryKeywordUpdatedResource toUpdatedResource(DictionaryKeywordUpdatedResult result) {
         Objects.requireNonNull(result, "result must not be null");
         return new DictionaryKeywordUpdatedResource(
                 result.keywordId().value(),
