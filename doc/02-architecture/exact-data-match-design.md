@@ -158,3 +158,44 @@ dlp:
    * 驗證策略未勾選 `EXACT_DATA_MATCH` 時不觸發 EDM。
    * 驗證命中 EDM 名單時，原屬 `MASK (0.80)` 之無上下文身分證自動由 EDM（`0.95`）主導升級為 **`BLOCK`**，且 H2 稽核明細記錄 `detector_name = edm-bloom-filter` 且 `masked_snippet` 零明文。
    * 驗證檔案上傳掃描（如 CSV / ZIP 含 VIP 編號）同樣自動觸發 EDM 攔截。
+
+---
+
+## 9. 延伸演進設計：EDM 指紋庫資料庫化與無鎖熱重載（Function Configurable，`BL-10`）
+
+現行 P2-9 以 `application.yml`／環境變數（`DLP_EDM_PREHASHED_FINGERPRINTS`、`DLP_EDM_SEED_VALUES`）載入靜態名單；為使 L1 三大引擎（正則規則、敏感詞典、精準名單）全面具備**免重啟 DB 動態治理**能力，規劃比照 P3-12 敏感詞典模式升級為資料表驅動與無鎖快照熱重載：
+
+### 9.1 不可妥協之資安紅線（Zero-Plaintext DB，免 KMS、免還原）
+
+1. **僅需不可逆單向雜湊（無須 Re-identification，亦無須 KMS）**：EDM 比對原理為「雜湊比對雜湊」，從頭到尾不需要將 DB 中的 VIP 名單還原成明文；因此 `dlp_edm_fingerprint` **只儲存 64 碼小寫 Salted SHA-256 指紋（`fingerprint_hash`）**，**不需要可逆加密、不需要 Re-identification，更與 P2-10 外部 KMS 無關**。
+2. **鹽值（`DLP_EDM_SALT`）永不寫入資料庫**：雜湊鹽值維持由環境變數、Kubernetes Secret 或選配 Secret Manager 注入（等同管理 `DB_PASSWORD`）；即便資料庫遭拖庫，無鹽值亦無法對指紋執行彩虹表離線反推。
+3. **後台管理辨識不靠還原明文**：管理端辨識與維護名單改採 `dataset_name`、`external_ref_id`（上游同步鍵值）與不可逆 `masked_hint`（如 `A12****789`），或由上游 CRM／HR 系統依 `dataset_name` 單向批次同步。
+4. **雙匯入模式與安全開關**：
+   * **預先雜湊匯入（正式環境推薦）**：上游系統離線算妥 64 碼指紋後透過 API 寫入，網路傳輸與 DLP 服務皆不接觸原始明文。
+   * **選配即時雜湊匯入（`dlp.edm.allow-raw-import`，正式環境預設 `false`）**：僅於開啟時允許管理端送入 `rawValue`，並於 Application／Adapter 層落盤前立即以 `EdmTokenNormalizer.fingerprintRaw(...)` 轉換為 64 碼指紋（並自動產出 `masked_hint`）後丟棄明文，入庫與 API 回應皆不回傳原文。
+
+### 9.2 持久化資料表設計（`EdmFingerprintEntity` / `dlp_edm_fingerprint`）
+
+| 欄位名稱 | 型別與約束 | 說明 |
+| :--- | :--- | :--- |
+| `fingerprint_id` | `VARCHAR(64)` PK | 指紋條目唯一識別碼（如 `edm-fp-<uuid>`） |
+| `fingerprint_hash` | `VARCHAR(64)` NOT NULL, UNIQUE | 64 碼小寫 Salted SHA-256 雜湊指紋（嚴格十六進位檢核） |
+| `dataset_name` | `VARCHAR(64)` NOT NULL | 名單資料集分類（如 `VIP_CUSTOMERS`、`EXECUTIVE_EMAILS`、`EMPLOYEE_IDS`） |
+| `external_ref_id` | `VARCHAR(128)` NULL | 選配上游來源系統同步鍵值（如 CRM 批次識別碼），供單向同步刪除或對帳（不含個資明文） |
+| `masked_hint` | `VARCHAR(64)` NULL | 選配不可逆去敏顯示提示（如 `A12****789`），供管理後台辨識但不具還原性 |
+| `description` | `VARCHAR(255)` | 不含明文之管理備註（例如批次編號或來源系統代碼） |
+| `built_in` | `BOOLEAN` NOT NULL | 是否為啟動種子預載條目（預載條目受保護禁止硬刪除，僅可停用） |
+| `enabled` | `BOOLEAN` NOT NULL | 是否啟用並納入線上 `BloomFilter` 快照 |
+| `created_at` / `updated_at` | `TIMESTAMP` NOT NULL | 建立與最後異動時間 |
+
+### 9.3 六角形架構元件與 API 規劃
+
+| 層級 | 規劃新增元件 | 職責說明 |
+| :--- | :--- | :--- |
+| **Persistence** | `EdmFingerprintEntity`、`EdmFingerprintJpaRepository` | 充血持久化實體與複合條件／分頁查詢 |
+| **Application Port** | `EdmFingerprintRepositoryPort`、`EdmFingerprintReloaderPort` | 持久化存取與觸發 `BloomFilterEdmEngine.reload(hashes, List.of())` 無鎖快照切換 |
+| **Application UseCase** | `CreateEdmFingerprintUseCase`、`BatchImportEdmFingerprintUseCase`、`UpdateEdmFingerprintUseCase`、`DeleteEdmFingerprintUseCase`、`GetEdmFingerprintUseCase`、`ListEdmFingerprintUseCase` | 驗證 64 碼格式或即刻雜湊、唯一性檢核、寫入 DB 並即時無鎖熱重載 |
+| **Presentation** | `DlpEdmFingerprintController`（`/api/v1/dlp/edm-fingerprints`） | 支援單筆註冊、批次匯入（`POST /batch`）、啟停／改資料集分類、刪除與分頁條件查詢 |
+| **Config / Init** | `DlpDefaultEdmInitializer` | 啟動時冪等同步設定種子（轉雜湊）至 DB 並載入初始 `EdmSnapshot`；正式環境將設定種子清空即可 100% 由 DB 維護 |
+
+> **規模演進備註**：十萬筆以內指紋自 DB 全量載入並重建 `BloomFilter` 約數十毫秒內完成，可於異動 API 同步熱切換；若未來企業名單達數百萬筆以上，可將 `EdmFingerprintReloaderAdapter` 演進為分頁串流載入搭配背景非同步重建，不阻塞管理端 API。

@@ -18,7 +18,7 @@
 | **典型業務場景** | AI 對話提示詞、一般日誌、客服摘要、外部匯出報表 | 金融核心入庫前欄位加密、醫療病歷跨系統交換、需授權人員還原檢視的業務單據 |
 | **現行狀態（P0–P2-9）** | ✅ 已完成（`DataMaskingEngine`） | 僅有 `DlpOptionalPortConfig` Fail-Closed 預設實作（回傳 HTTP `501`） |
 
-> **金融合規與單向委派備註（Separation of Duties）**：依金融業安控基準與 PCI-DSS，本模組中的 `ExternalDataProtectorPort` 採**單向保護設計（僅提供 `protect`，不於 DLP 內建立 `decrypt` / `detokenize` 還原介面）**。授權業務人員需要還原明文時，應由業務系統直接攜帶身分憑證向外部 KMS / Crypto Service 申請解密並獨立記錄調閱稽核，避免 DLP 成為集中解密破口。更多 `DataMaskerPort` 與 `ExternalDataProtectorPort` 的沿用與業務遮蔽選型指引請參閱 [outbound-ports.md](./outbound-ports.md#5-金融合規視角不可逆遮蔽-vs-可逆保護與-port-沿用指引)。
+> **金融合規與單向委派備註（Separation of Duties）**：依金融業安控基準與 PCI-DSS，透過 KMS 進行持久化加密／代幣化屬於**可逆去識別化（假名化，Reversible De-identification）**，而授權解密還原屬於**再識別化（Re-identification）**。本模組中的 `ExternalDataProtectorPort` 嚴格採**單向保護設計（僅提供 `protect`，不於 DLP 內建立 `decrypt` / `detokenize` 還原介面）**；授權業務人員需還原明文時，應由業務系統直接攜帶身分憑證向外部 KMS / Crypto Service 申請並記錄調閱稽核。完整「不可逆去識別化 vs 暫態 De-id/Re-id vs 持久化 KMS 假名化」與 EDM 免 KMS 說明請參閱 [outbound-ports.md](./outbound-ports.md#5-金融合規視角de-identification--re-identificationkms-邊界與-port-沿用指引)。
 
 ---
 
