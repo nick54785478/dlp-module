@@ -106,13 +106,13 @@ public class DlpEngineConfig {
                 properties.getCjkMinLen(),
                 properties.getCjkMaxLen()
         );
-        // 啟動期組裝引擎：預先雜湊指紋會立即執行 64 碼十六進位格式檢核，seed-values 則即刻轉為加鹽雜湊（不留存明文）
+        // 啟動期組裝引擎：僅接受 64 碼預先雜湊指紋（嚴守零明文組態）；啟動後將由 DlpDefaultEdmInitializer 自 DB 同步全量啟用指紋
         BloomFilterEdmEngine engine = new BloomFilterEdmEngine(
                 config,
                 properties.getPrehashedFingerprints(),
-                properties.getSeedValues()
+                List.of()
         );
-        // 啟動狀態檢核日誌：僅輸出載入筆數與開關摘要（嚴禁記錄 salt 或任何原始 seed 條目）
+        // 啟動狀態檢核日誌：僅輸出載入筆數與開關摘要（嚴禁記錄 salt 或任何敏感內容）
         log.info(
                 "[DLP-EDM] Initialized BloomFilterEdmEngine: enabled={}, indexedRecords={}, exactConfirmation={}, cjkNgram={}",
                 config.enabled(),
@@ -120,9 +120,9 @@ public class DlpEngineConfig {
                 config.exactConfirmationEnabled(),
                 config.enableCjkNgram()
         );
-        // 空名單防呆檢核：若 EDM 啟用但指紋數為 0，於啟動期主動告警以利排查環境變數是否遺漏
+        // 空名單提示：若啟動配置尚未預載指紋，仍可於啟動後透過 DB（/api/v1/dlp/edm-fingerprints）動態寫入並熱重載
         if (config.enabled() && engine.indexedRecordCount() == 0) {
-            log.warn("[DLP-EDM] EDM engine is enabled but 0 fingerprints are loaded; set DLP_EDM_PREHASHED_FINGERPRINTS or DLP_EDM_SEED_VALUES to activate matching.");
+            log.info("[DLP-EDM] EDM engine initialized with 0 startup fingerprints; awaiting DB reload or API registration at /api/v1/dlp/edm-fingerprints.");
         }
         return engine;
     }

@@ -1,14 +1,15 @@
 # DLP 技術模組：功能實作優先序與落地路線圖
 
-> 本文件彙整 [dlp-architecture-and-tech-stack.md](./dlp-architecture-and-tech-stack.md)、[outbound-ports.md](../02-architecture/outbound-ports.md)、[persistence-entity-design.md](../02-architecture/persistence-entity-design.md)、[exact-data-match-design.md](../02-architecture/exact-data-match-design.md) 與 [custom-pattern-rule-design.md](../02-architecture/custom-pattern-rule-design.md) 的設計內容，定義本專案各功能的實作先後順序、依賴關係、驗收標準與追蹤清單；完整中長期需求清單請參閱 [backlog.md](./backlog.md)。
+> 本文件彙整 [dlp-architecture-and-tech-stack.md](./dlp-architecture-and-tech-stack.md)、[outbound-ports.md](../02-architecture/outbound-ports.md)、[persistence-entity-design.md](../02-architecture/persistence-entity-design.md)、[exact-data-match-design.md](../02-architecture/exact-data-match-design.md)、[custom-pattern-rule-design.md](../02-architecture/custom-pattern-rule-design.md)、[policy-override-and-dictionary-db-design.md](../02-architecture/policy-override-and-dictionary-db-design.md) 與 [l2-local-ai-detection-design.md](../02-architecture/l2-local-ai-detection-design.md) 的設計內容，定義本專案各功能的實作先後順序、依賴關係、驗收標準與追蹤清單；完整中長期需求清單請參閱 [backlog.md](./backlog.md)。
 
 ---
 
-## 1. 現況盤點（已完成基座）
+## 1. 現況盤點（目前已完成基座）
 
-- [x] **專案建置基座**：Spring Boot `4.1.0`、Java `21`、Maven Wrapper 與全套開源依賴已驗證通過。
-- [x] **應用層契約**：6 個 Inbound Port（`*UseCase`）、10 個 Outbound Port（`N + Ver + Port`／`PolicyRepositoryPort`）與 `application/shared/{vo, command, query, dto, view}`。
-- [x] **持久化充血模型**：`PolicyEntity`、`PolicyRuleEntity`、`InspectionAuditEntity`、`InspectionFindingEntity` 與對應 4 個 `*JpaRepository`（H2 整合測試通過）。
+- [x] **專案建置與容器化基座**：Spring Boot `4.1.0`、Java `21`、Maven Wrapper、多階段 `Dockerfile`（glibc 支援 ONNX/DJL 原生庫）與 `docker-compose/`（Ollama、模型初始化、ONNX 匯出器與本模組）已驗證通過。
+- [x] **應用層契約與編排**：**28 個 Inbound Port（`*UseCase`）**、**19 個 Outbound Port（`*Port`）**、整併後之單一 `InspectionCommandService`（消除跨 `CommandService` 相依）與 `application/shared/{vo, command, query, dto, view, exception}`。
+- [x] **持久化充血模型**：`PolicyEntity`、`PolicyRuleEntity`、`PatternRuleEntity`、`DictionaryKeywordEntity`、`EdmFingerprintEntity`、`InspectionAuditEntity`、`InspectionFindingEntity` 與對應 **7 個 `*JpaRepository`**（零公開 Setter 充血模型）。
+- [x] **引擎與外部服務分層**：`infrastructure/engine/` 依領域切分（`detection/{model, pattern, dictionary, edm, ner}`、`extraction/model`、`masking`）與 `infrastructure/external/semantic/{model, support, exception}`；全專案 **79 / 79 單元與整合測試全數通過（`BUILD SUCCESS`）**。
 
 ---
 
@@ -67,8 +68,8 @@ flowchart TD
     end
 
     subgraph P4["P4: L2 本地端 AI 進階辨識 (選配)"]
-        T14["14. L2 本地 NER (ONNX + DJL + GLiNER)"]
-        T15["15. L2 本地語意複檢 (Spring AI + Ollama)"]
+        T14["14. L2 本地 NER (ONNX Runtime + DJL)"]
+        T15["15. L2 本地語意複檢 (Ollama + dlp.ai 總開關)"]
         T5 --> T14
         T14 --> T15
     end
@@ -149,9 +150,19 @@ flowchart TD
 - [x] **P1-7**：檔案解析與文件掃描（Apache Tika + ZIP Bomb 防護 + `InspectDocumentUseCase`）
 - [x] **P1-8**：表現層入口與防腐組裝（Resource + Assembler + Controller + MockMvc 測試）
 - [x] **P2-9**：L1 企業精準名單比對（Guava `BloomFilter` + `ExactDataMatcherAdapter`）
-- [~] **P2-10**：外部 KMS / 加密委派整合（**保留介面／按需接入**：已保留 `ExternalDataProtectorPort` + Fail-Closed 501 與設計書 [external-kms-delegation-design.md](../02-architecture/external-kms-delegation-design.md)，與後續階段零相依）
+- [~] **P2-10**：外部 KMS / 加密委派整合（**保留介面／按需接入**）：已保留單向 `ExternalDataProtectorPort.protect` 契約、Fail-Closed 501 與設計書 [external-kms-delegation-design.md](../02-architecture/external-kms-delegation-design.md)；僅於需「持久化可逆去識別化（假名化）＋授權再識別化」時才需對接實體 KMS／Vault（不可逆遮蔽與 EDM 單向指紋皆免 KMS，詳見 [outbound-ports.md](../02-architecture/outbound-ports.md#5-金融合規視角de-identification--re-identificationkms-邊界與-port-沿用指引)），與後續階段零相依。
 - [x] **P3-11**：可自訂正則規則庫與開放式驗證器熱重載（`PatternRuleEntity` + `validator_config` JSON + 開放式 `PatternValidatorStrategy` 10 組內建含 `WEIGHTED_MODULO`/`MOD97_IBAN`/`CIDR_MATCH`/`SHANNON_ENTROPY` + 12 條預載 Default + `/api/v1/dlp/pattern-rules` & `/validators`，見 [custom-pattern-rule-design.md](../02-architecture/custom-pattern-rule-design.md)）
 - [x] **P3-12**：策略規則覆寫生效與敏感詞典資料庫熱重載（`PolicyRuleEntity` 接入 L1 管線＋策略快取＋`/api/v1/dlp/policies/{policyId}/rules`；`DictionaryKeywordEntity`＋`AtomicReference` `Trie` 熱重載＋`/api/v1/dlp/dictionary-keywords`，見 [policy-override-and-dictionary-db-design.md](../02-architecture/policy-override-and-dictionary-db-design.md)）
 - [x] **P3-13**：去敏稽核紀錄檢索與統計 API（`ListAuditUseCase` / `GetAuditUseCase` / `GetAuditStatisticsUseCase`、`AuditRepositoryPort`、`GET /api/v1/dlp/audits`、`/{inspectionId}` 與 `/statistics`，詳見 [audit-query-testing-guide.md](../04-testing/audit-query-testing-guide.md)）
-- [x] **P4-14**：L2 本地 NER 辨識（JVM 內嵌 ONNX Runtime + DJL Tokenizers + `BioTagDecoder` + `NerDetectorAdapter` + 條件式啟用與缺檔降級，詳見 [l2-local-ai-detection-design.md](../02-architecture/l2-local-ai-detection-design.md) 與 [l2-ner-testing-guide.md](../04-testing/l2-ner-testing-guide.md)）
-- [x] **P4-15**：L2 本地語意複檢與外部 AI 總開關（`dlp.ai.enabled` 總開關 + `OllamaSemanticReviewClient` + 防 Prompt Injection 隔離 + `SemanticReviewerAdapter` + `DEGRADE_SKIP`/`FAIL_CLOSED_BLOCK` + Mock Ollama BDD 測試，詳見 [l2-local-ai-detection-design.md](../02-architecture/l2-local-ai-detection-design.md) 與 [l2-semantic-testing-guide.md](../04-testing/l2-semantic-testing-guide.md)）
+- [x] **P4-14**：L2 本地 NER 辨識（JVM 內嵌 ONNX Runtime + DJL Tokenizers + `BioTagDecoder` + `NerDetectorAdapter` + 條件式啟用與缺檔降級，純文字與檔案掃描皆適用，詳見 [l2-local-ai-detection-design.md](../02-architecture/l2-local-ai-detection-design.md) 與 [l2-ner-testing-guide.md](../04-testing/l2-ner-testing-guide.md)）
+- [x] **P4-15**：L2 本地語意複檢與外部 AI 總開關（`dlp.ai.enabled` 雙層開關 + `application-ai.yml` Profile + `OllamaSemanticReviewClient` + 防 Prompt Injection 隔離 + `SemanticReviewerAdapter` + 精簡零明文遮罩 + `DEGRADE_SKIP`/`FAIL_CLOSED_BLOCK` + Docker Compose 編排 + Mock Ollama BDD 測試，詳見 [l2-local-ai-detection-design.md](../02-architecture/l2-local-ai-detection-design.md) 與 [l2-semantic-testing-guide.md](../04-testing/l2-semantic-testing-guide.md)）
+
+- [x] **BL-10**：EDM 企業精準名單指紋庫資料庫化與無鎖熱重載（`EdmFingerprintEntity` / `dlp_edm_fingerprint`、`allow-raw-import=false` 安全開關、`/api/v1/dlp/edm-fingerprints` 單筆與 `/batch` 批次匯入、`DlpDefaultEdmInitializer` 與無鎖 `BloomFilter` 熱重載，完成 L1 三大引擎 100% DB 驅動與 Function Configurable）
+
+---
+
+## 6. 後續延伸演進（Future Backlog 追蹤）
+
+P0–P4 核心主線（除按需接入之 P2-10 外）與 **BL-10（EDM DB 化）**皆已完成並通過 79 項自動化測試；後續中長期增強項目統一收斂於 [backlog.md](./backlog.md)：
+
+* **中長期項目（`BL-04`～`BL-09`）**：多國法規與多雲憑證規則包、開放式 `SensitivityType` 值物件演進、Flyway Schema 遷移與 PostgreSQL/MySQL 正式 Profile、Micrometer/Prometheus 可觀測性指標，以及掃描件／圖片 OCR 文字擷取擴充。

@@ -114,20 +114,18 @@ dlp:
     # 正規化時是否移除連字號與空白，讓不同格式卡號／手機號對應同一指紋（環境變數：DLP_EDM_STRIP_SEPARATORS）
     strip-separators: ${DLP_EDM_STRIP_SEPARATORS:true}
     # 是否啟用中文連續漢字滑動視窗分詞（比對純中文 VIP 姓名時開啟；環境變數：DLP_EDM_ENABLE_CJK_NGRAM）
-    enable-cjk-ngram: ${DLP_EDM_ENABLE_CJK_NGRAM:false}
+    enable-cjk-ngram: ${DLP_EDM_ENABLE_CJK_NGRAM:true}
     # 中文滑動視窗最小字數（環境變數：DLP_EDM_CJK_MIN_LEN）
     cjk-min-len: ${DLP_EDM_CJK_MIN_LEN:2}
     # 中文滑動視窗最大字數（環境變數：DLP_EDM_CJK_MAX_LEN）
     cjk-max-len: ${DLP_EDM_CJK_MAX_LEN:4}
-    # 來源端預先加鹽計算之 64 碼小寫 SHA-256 指紋清單（推薦正式環境透過 DLP_EDM_PREHASHED_FINGERPRINTS 逗號分隔注入）
-    # 【預設本機測試資料】對應 VIP-PREHASH-0001（以預設鹽 dev-local-edm-salt-change-in-prod 計算 SHA-256("dev-local-edm-salt-change-in-prod:vipprehash0001")）
-    # 【啟動檢核提醒】每筆必須為嚴格 64 碼十六進位字元（由 EdmTokenNormalizer.normalizePrehashedFingerprint 檢核）；
-    #               正式環境若更換 DLP_EDM_SALT，須同步以新鹽重算所有指紋並覆寫此環境變數（或設為空字串停用預設測試指紋）
+    # 是否允許透過管理 API（/api/v1/dlp/edm-fingerprints）傳入原始值即時雜湊（正式環境建議維持 false，僅收 64 碼預先雜湊指紋）
+    allow-raw-import: ${DLP_EDM_ALLOW_RAW_IMPORT:false}
+    # 來源端預先加鹽計算之 64 碼小寫 SHA-256 指紋清單（選配啟動預載，透過 DLP_EDM_PREHASHED_FINGERPRINTS 逗號分隔注入）
+    # 【預設本機測試指紋】對應 VIP-PREHASH-0001（以預設鹽 dev-local-edm-salt-change-in-prod 計算，零明文組態）；
+    #                   其他動態企業精準名單統一透過 REST API（POST /api/v1/dlp/edm-fingerprints 或 /batch）寫入 dlp_edm_fingerprint
+    # 【啟動檢核提醒】每筆必須為嚴格 64 碼十六進位字元；正式環境若更換 DLP_EDM_SALT，須同步覆寫或設為空字串改由 DB API 維護
     prehashed-fingerprints: ${DLP_EDM_PREHASHED_FINGERPRINTS:655bdb2b009ec754780e186f51e01f741896f558781cfc5eb1b654f2cc9317fd}
-    # 本機開發／驗收測試用條目（啟動期即刻轉為雜湊指紋，引擎記憶體不留明文；環境變數：DLP_EDM_SEED_VALUES）
-    # 【預設本機測試資料】開箱即內建 4 筆驗收名單（VIP 身分證、高管信箱、專屬客編、VIP 卡號），對應 edm-testing-guide.md 全劇本；
-    #               因預設策略 policy-default-tw 未勾選 EXACT_DATA_MATCH，不會影響一般掃描；正式環境請設為空字串並改用 prehashed-fingerprints
-    seed-values: ${DLP_EDM_SEED_VALUES:A123456789,vip.ceo@corp.tw,VIP-2026-88991,4532015112830366}
 
   # ============================================================================
   # L2 本地／外部 AI 進階偵測總開關（對應 DlpAiProperties）

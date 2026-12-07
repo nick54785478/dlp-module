@@ -4,8 +4,10 @@ import com.dlp.application.shared.exception.AuditNotFoundException;
 import com.dlp.application.shared.exception.DictionaryKeywordNotFoundException;
 import com.dlp.application.shared.exception.DocumentExtractionException;
 import com.dlp.application.shared.exception.DuplicateDictionaryKeywordException;
+import com.dlp.application.shared.exception.DuplicateEdmFingerprintException;
 import com.dlp.application.shared.exception.DuplicatePatternRuleCodeException;
 import com.dlp.application.shared.exception.DuplicatePolicyNameException;
+import com.dlp.application.shared.exception.EdmFingerprintNotFoundException;
 import com.dlp.application.shared.exception.PatternRuleNotFoundException;
 import com.dlp.application.shared.exception.PolicyNotFoundException;
 import com.dlp.application.shared.exception.PolicyRuleNotFoundException;
@@ -112,6 +114,30 @@ public class GlobalExceptionHandler {
     @ResponseStatus(HttpStatus.CONFLICT)
     public ErrorOccurredResource onDuplicateDictionaryKeyword(DuplicateDictionaryKeywordException ex) {
         return new ErrorOccurredResource("DLP_DICTIONARY_KEYWORD_CONFLICT", ex.getMessage(), Instant.now());
+    }
+
+    /**
+     * 處理查無 EDM 指紋條目例外，回傳 HTTP 404。
+     *
+     * @param ex 查無 EDM 指紋例外
+     * @return 錯誤回應載體
+     */
+    @ExceptionHandler(EdmFingerprintNotFoundException.class)
+    @ResponseStatus(HttpStatus.NOT_FOUND)
+    public ErrorOccurredResource onEdmFingerprintMissing(EdmFingerprintNotFoundException ex) {
+        return new ErrorOccurredResource("DLP_EDM_FINGERPRINT_NOT_FOUND", ex.getMessage(), Instant.now());
+    }
+
+    /**
+     * 處理 EDM 指紋重複例外，回傳 HTTP 409。
+     *
+     * @param ex EDM 指紋重複例外
+     * @return 錯誤回應載體
+     */
+    @ExceptionHandler(DuplicateEdmFingerprintException.class)
+    @ResponseStatus(HttpStatus.CONFLICT)
+    public ErrorOccurredResource onDuplicateEdmFingerprint(DuplicateEdmFingerprintException ex) {
+        return new ErrorOccurredResource("DLP_EDM_FINGERPRINT_CONFLICT", ex.getMessage(), Instant.now());
     }
 
     /**

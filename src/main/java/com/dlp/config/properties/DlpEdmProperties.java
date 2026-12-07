@@ -70,14 +70,16 @@ public class DlpEdmProperties {
     private int cjkMaxLen;
 
     /**
-     * 來源端預先加鹽計算完成之 64 碼小寫 SHA-256 指紋清單（推薦正式環境使用，可由 {@code DLP_EDM_PREHASHED_FINGERPRINTS} 注入）
+     * 是否允許透過管理 API 傳入原始值進行即時雜湊匯入（正式環境預設 false，強制僅收 64 碼預先雜湊指紋；
+     * 對應環境變數：{@code DLP_EDM_ALLOW_RAW_IMPORT}）
      */
-    private List<String> prehashedFingerprints = new ArrayList<>();
+    private boolean allowRawImport = false;
 
     /**
-     * 開發／驗收用測試條目清單（啟動期即刻轉為雜湊指紋，引擎內不留存明文；可由 {@code DLP_EDM_SEED_VALUES} 注入）
+     * 來源端預先加鹽計算完成之 64 碼小寫 SHA-256 指紋清單（選配啟動預載，可由 {@code DLP_EDM_PREHASHED_FINGERPRINTS} 注入；
+     * 正式營運動態名單統一透過 {@code /api/v1/dlp/edm-fingerprints} 資料庫維護）
      */
-    private List<String> seedValues = new ArrayList<>();
+    private List<String> prehashedFingerprints = new ArrayList<>();
 
     public boolean isEnabled() {
         return enabled;
@@ -167,6 +169,14 @@ public class DlpEdmProperties {
         this.cjkMaxLen = cjkMaxLen;
     }
 
+    public boolean isAllowRawImport() {
+        return allowRawImport;
+    }
+
+    public void setAllowRawImport(boolean allowRawImport) {
+        this.allowRawImport = allowRawImport;
+    }
+
     public List<String> getPrehashedFingerprints() {
         return prehashedFingerprints;
     }
@@ -175,13 +185,5 @@ public class DlpEdmProperties {
         this.prehashedFingerprints = prehashedFingerprints == null
                 ? new ArrayList<>()
                 : new ArrayList<>(prehashedFingerprints);
-    }
-
-    public List<String> getSeedValues() {
-        return seedValues;
-    }
-
-    public void setSeedValues(List<String> seedValues) {
-        this.seedValues = seedValues == null ? new ArrayList<>() : new ArrayList<>(seedValues);
     }
 }

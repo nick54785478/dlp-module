@@ -43,7 +43,7 @@
 * **多策略風險門檻配置（`Policy`）**：依不同管道與業務情境（一般 API、AI 對話閘道、導入觀察期）獨立配置啟用偵測分類、三段處置門檻（`audit / mask / block`）、預設處置動作與無金鑰遮罩模式。
 * **策略級計分權重與關鍵字覆寫（`PolicyRule`）**：可針對單一策略個別微調各機敏分類之三段權重（基礎分／演算法加權／上下文加權）、替換專屬上下文關鍵字或單項停用，不影響全域規則與其他策略。
 * **參數化正則規則與開放式驗證器（`PatternRule` + `PatternValidatorStrategy`）**：透過 API 動態擴充跨國個資或多雲金鑰規則，並以 `validatorType` 搭配 JSON `validatorConfig` 驅動通用驗證引擎（加權模數、IBAN Mod-97、CIDR、Shannon 資訊熵、Luhn），亦支援宿主專案以 Spring Bean 外掛客製驗證邏輯，異動後無鎖熱重載即刻生效。
-* **敏感詞典與精準名單動態調整（`Dictionary` / `EDM`）**：敏感詞庫可免重啟增修詞彙與差異化權重並無鎖重建自動機；EDM 透過外部環境變數配置加鹽雜湊名單、誤判率、NFKC 去分隔符與中文 N-gram 分詞選項。
+* **敏感詞典與精準名單動態調整（`Dictionary` / `EDM`）**：敏感詞庫與 EDM 精準名單指紋庫皆支援 DB 持久化、REST API 免重啟管理（單筆／批次匯入）與無鎖快照熱重載；EDM 嚴守零明文僅存 64 碼加鹽指紋，鹽值獨立由環境變數注入。
 * **能力模組與外部適配器條件式裝配**：檔案安全邊界、L2 本地 AI 雙層開關（`dlp.ai.enabled` ＋子開關）、失敗降級策略（`DEGRADE_SKIP`／`FAIL_CLOSED_BLOCK`）與外部 KMS 委派埠皆可透過設定檔或注入自訂 Adapter 按需裁剪與替換。
 
 > 各項可配置欄位規格與操作範例詳見 [自訂正則規則庫設計](./doc/02-architecture/custom-pattern-rule-design.md)、[策略覆寫與詞典設計](./doc/02-architecture/policy-override-and-dictionary-db-design.md) 與 [持久化資料表設計](./doc/02-architecture/persistence-entity-design.md)。
@@ -83,7 +83,7 @@
 ## 快速開始
 
 ```bash
-# 1. 執行完整自動化測試（75 項單元與整合測試，無須外部資料庫或 AI 模型）
+# 1. 執行完整自動化測試（79 項單元與整合測試，無須外部資料庫或 AI 模型）
 .\mvnw.cmd clean test                                    # Windows (PowerShell)
 ./mvnw clean test                                        # macOS / Linux
 

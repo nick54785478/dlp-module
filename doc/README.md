@@ -34,7 +34,7 @@ doc/
     ├── api-testing-guide.md                         # 本機啟動、Swagger UI、H2 Console 與 cURL 測試範例
     ├── dictionary-testing-guide.md                  # P1-6 敏感詞典（Aho-Corasick）專項測試與驗收劇本
     ├── document-testing-guide.md                    # P1-7/P1-8 檔案 DLP 掃描與安全邊界專項測試指南
-    ├── edm-testing-guide.md                         # P2-9 企業精準名單比對（EDM）環境變數與專項測試指南
+    ├── edm-testing-guide.md                         # P2-9 / BL-10 企業精準名單（EDM）DB 熱重載、批次匯入與掃描完整測試指南
     ├── policy-override-and-dictionary-db-testing-guide.md # P3-12 策略級規則覆寫與敏感詞典資料庫熱重載測試指南
     ├── audit-query-testing-guide.md                 # P3-13 去敏稽核紀錄檢索與多維度統計 API 測試指南
     ├── l2-ner-testing-guide.md                      # P4-14 L2 本地 ONNX NER（JVM 內嵌推論零中間件）測試指南
@@ -87,7 +87,7 @@ doc/
 | [api-testing-guide.md](./04-testing/api-testing-guide.md) | 本機啟動步驟、預設預載資料、OpenAPI / Swagger UI 與 H2 Console 入口，以及文字掃描、檔案掃描與策略 CRUD 的完整測試腳本。 |
 | [dictionary-testing-guide.md](./04-testing/dictionary-testing-guide.md) | **敏感詞典專項測試**：策略開關隔離、兩級權重計分、中英文大小寫、RE2/J 跨引擎匯流、檔案上傳聯動、自訂詞庫與 H2 稽核驗證 SQL。 |
 | [document-testing-guide.md](./04-testing/document-testing-guide.md) | **檔案 DLP 專項測試**：對接 11 份現成範本檔，完整涵蓋 TXT/CSV/HTML/PDF/ZIP 抽字、假副檔名識破、空檔／大檔／深層巢狀／ZIP Bomb 防護、批次測試腳本與 H2 稽核驗證。 |
-| [edm-testing-guide.md](./04-testing/edm-testing-guide.md) | **EDM 精準名單專項測試**：涵蓋 `DLP_EDM_*` 環境變數啟動、預先雜湊指紋零明文模式、防全形／大小寫／分隔符繞過、跨引擎升級阻斷、CSV 聯動與 H2 稽核 SQL。 |
+| [edm-testing-guide.md](./04-testing/edm-testing-guide.md) | **P2-9 / BL-10 EDM 精準名單與 DB 熱重載完整測試**：一站式涵蓋移除 `seed-values` 後之 `/api/v1/dlp/edm-fingerprints` 零明文批次匯入、`allow-raw-import` 防護、`inspections/text` 跨引擎升級與防變形測試、停用／刪除即時熱重載、CSV 聯動、CJK N-gram 與 H2 零明文驗證 SQL。 |
 | [policy-override-and-dictionary-db-testing-guide.md](./04-testing/policy-override-and-dictionary-db-testing-guide.md) | **P3-12 策略覆寫與詞典熱重載專項測試**：涵蓋策略級三段評分覆寫、關鍵字空／非空語意、單項停用與還原、敏感詞典 DB 持久化與 `AtomicReference` 無鎖熱重載、PowerShell 一鍵腳本與 H2 驗證 SQL。 |
 | [audit-query-testing-guide.md](./04-testing/audit-query-testing-guide.md) | **P3-13 去敏稽核查詢與統計專項測試**：涵蓋多條件分頁檢索、單筆事件與去敏明細查詢、多維度風險統計摘要、嚴格零明文驗證與 PowerShell 一鍵驗收腳本。 |
 | [l2-ner-testing-guide.md](./04-testing/l2-ner-testing-guide.md) | **P4-14 L2 本地 ONNX NER 專項測試**：涵蓋零中間件 JVM 內嵌啟動、離線模型匯出指引、`FALLBACK_NOOP`/`FAIL_FAST` 降級驗證、L1 短路保護與自動化回歸指令。 |

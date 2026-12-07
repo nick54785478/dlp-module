@@ -82,7 +82,7 @@ class InspectDocumentUseCaseTests {
     void tearDown() {
         bloomFilterEdmEngine.reload(
                 dlpEdmProperties.getPrehashedFingerprints(),
-                dlpEdmProperties.getSeedValues()
+                List.of()
         );
         Set<String> seededIds = Set.of(
                 DlpDefaultPolicyConfig.DEFAULT_POLICY_ID,
