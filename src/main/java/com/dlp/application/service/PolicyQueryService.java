@@ -47,12 +47,16 @@ public class PolicyQueryService implements GetPolicyUseCase, ListPolicyUseCase {
      *
      * @param query 查詢單一策略之 Query 物件
      * @return 防護策略讀取投影視圖
+     * @throws NullPointerException    當 {@code query} 或 {@code policyId} 為 {@code null} 時拋出
      * @throws PolicyNotFoundException 當查無指定策略時拋出
      */
     @Override
     public PolicyGottenView execute(GetPolicyQuery query) {
+        // 1. 驗證查詢條件與策略識別碼非空
         Objects.requireNonNull(query, "query must not be null");
         Objects.requireNonNull(query.policyId(), "policyId must not be null");
+
+        // 2. 載入目標策略（查無時拋出 404 對應例外）並轉為唯讀投影視圖
         PolicyGottenResult found = policyRepositoryPort.findById(query.policyId())
                 .orElseThrow(() -> new PolicyNotFoundException(
                         "DLP policy not found: " + query.policyId().value()));
@@ -67,6 +71,7 @@ public class PolicyQueryService implements GetPolicyUseCase, ListPolicyUseCase {
      */
     @Override
     public PolicySearchedView execute(ListPolicyQuery query) {
+        // 委派持久化埠執行條件篩選，並由 Assembler 轉換為清單投影視圖
         PolicySearchedResult searched = policyRepositoryPort.search(query);
         return policyDtoAssembler.toSearchedView(searched);
     }

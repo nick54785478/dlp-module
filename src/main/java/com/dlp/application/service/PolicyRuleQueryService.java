@@ -51,15 +51,19 @@ public class PolicyRuleQueryService implements ListPolicyRuleUseCase {
      *
      * @param query 查詢條件物件
      * @return 策略規則覆寫清單投影視圖
+     * @throws NullPointerException    當 {@code query} 或 {@code policyId} 為 {@code null} 時拋出
      * @throws PolicyNotFoundException 當目標防護策略不存在時拋出
      */
     @Override
     public PolicyRuleOverrideSearchedView execute(ListPolicyRuleQuery query) {
+        // 1. 驗證查詢參數並確認目標防護策略存在（避免查無策略卻誤回空清單）
         Objects.requireNonNull(query, "query must not be null");
         Objects.requireNonNull(query.policyId(), "policyId must not be null");
         if (policyRepositoryPort.findById(query.policyId()).isEmpty()) {
             throw new PolicyNotFoundException("DLP policy not found: " + query.policyId().value());
         }
+
+        // 2. 載入該策略之所有規則覆寫並交由 Assembler 組裝清單投影視圖
         List<PolicyRuleOverrideGottenResult> overrides = policyRuleRepositoryPort.findByPolicyId(query.policyId());
         return policyRuleDtoAssembler.toSearchedView(query.policyId(), overrides);
     }

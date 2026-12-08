@@ -53,21 +53,25 @@ public class PolicyCommandService implements CreatePolicyUseCase, UpdatePolicyUs
      *
      * @param command 建立策略命令物件
      * @return 新建完成之防護策略結果 DTO
-     * @throws IllegalArgumentException     當必要參數缺失或為空白時拋出
+     * @throws NullPointerException         當必要命令物件或設定欄位為 {@code null} 時拋出
+     * @throws IllegalArgumentException     當策略名稱為空或僅含空白字元時拋出
      * @throws DuplicatePolicyNameException 當策略名稱已存在時拋出
      */
     @Override
     public PolicyCreatedResult execute(CreatePolicyCommand command) {
+        // 1. 驗證必要參數與策略名稱格式（去除前後空白）
         Objects.requireNonNull(command, "command must not be null");
         String normalizedName = requireNonBlank(command.name(), "name");
         Objects.requireNonNull(command.riskThreshold(), "riskThreshold must not be null");
         Objects.requireNonNull(command.defaultAction(), "defaultAction must not be null");
         Objects.requireNonNull(command.maskingMode(), "maskingMode must not be null");
 
+        // 2. 檢查策略名稱唯一性，避免產生同名策略衝突（對應 HTTP 409）
         if (policyRepositoryPort.existsByName(normalizedName)) {
             throw new DuplicatePolicyNameException(normalizedName);
         }
 
+        // 3. 配發唯一識別碼並組裝持久化寫入命令（防禦性複製機敏分類集合）
         SavePolicyCommand toSave = new SavePolicyCommand(
                 new PolicyId("policy-" + UUID.randomUUID()),
                 normalizedName,
@@ -79,6 +83,8 @@ public class PolicyCommandService implements CreatePolicyUseCase, UpdatePolicyUs
                 command.maskingMode(),
                 Instant.now()
         );
+
+        // 4. 寫入持久化儲存庫並透過 Assembler 組裝建立完成結果 DTO
         policyRepositoryPort.save(toSave);
         return policyDtoAssembler.toCreatedResult(toSave);
     }
@@ -88,11 +94,14 @@ public class PolicyCommandService implements CreatePolicyUseCase, UpdatePolicyUs
      *
      * @param command 更新策略命令物件
      * @return 更新完成之防護策略結果 DTO
+     * @throws NullPointerException         當必要命令物件或設定欄位為 {@code null} 時拋出
+     * @throws IllegalArgumentException     當策略名稱為空或僅含空白字元時拋出
      * @throws PolicyNotFoundException      當查無目標策略識別碼時拋出
      * @throws DuplicatePolicyNameException 當更改後的策略名稱與其他策略衝突時拋出
      */
     @Override
     public PolicyUpdatedResult execute(UpdatePolicyCommand command) {
+        // 1. 驗證目標策略識別碼與必填更新參數
         Objects.requireNonNull(command, "command must not be null");
         Objects.requireNonNull(command.policyId(), "policyId must not be null");
         String normalizedName = requireNonBlank(command.name(), "name");
@@ -100,14 +109,17 @@ public class PolicyCommandService implements CreatePolicyUseCase, UpdatePolicyUs
         Objects.requireNonNull(command.defaultAction(), "defaultAction must not be null");
         Objects.requireNonNull(command.maskingMode(), "maskingMode must not be null");
 
+        // 2. 確認目標策略存在，查無時拋出 404 對應例外
         PolicyGottenResult existing = policyRepositoryPort.findById(command.policyId())
                 .orElseThrow(() -> new PolicyNotFoundException(
                         "DLP policy not found: " + command.policyId().value()));
 
+        // 3. 若有更名則檢核新名稱唯一性，防止與其他策略衝突（對應 HTTP 409）
         if (!existing.name().equals(normalizedName) && policyRepositoryPort.existsByName(normalizedName)) {
             throw new DuplicatePolicyNameException(normalizedName);
         }
 
+        // 4. 保留原識別碼組裝更新寫入命令，落盤後組裝更新完成結果 DTO
         SavePolicyCommand toUpdate = new SavePolicyCommand(
                 existing.policyId(),
                 normalizedName,
@@ -123,6 +135,14 @@ public class PolicyCommandService implements CreatePolicyUseCase, UpdatePolicyUs
         return policyDtoAssembler.toUpdatedResult(toUpdate);
     }
 
+    /**
+     * 檢核必要字串欄位不得為 {@code null} 或空白，並回傳去除前後空白之正規化字串。
+     *
+     * @param value     待檢核字串
+     * @param fieldName 欄位名稱（供錯誤訊息定位用）
+     * @return 去除前後空白之非空字串
+     * @throws IllegalArgumentException 當字串為 {@code null} 或僅含空白時拋出
+     */
     private static String requireNonBlank(String value, String fieldName) {
         if (value == null || value.isBlank()) {
             throw new IllegalArgumentException(fieldName + " must not be null or blank");

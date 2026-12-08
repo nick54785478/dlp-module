@@ -154,6 +154,7 @@ public class InspectionCommandService implements InspectTextUseCase, InspectDocu
      */
     @Override
     public TextInspectedResult execute(InspectTextCommand command) {
+        // 1. 驗證必要命令參數，配發本次掃描識別碼並補齊預設管道與非空文本
         Objects.requireNonNull(command, "command must not be null");
 
         InspectionId inspectionId = new InspectionId("insp-" + UUID.randomUUID());
@@ -161,6 +162,7 @@ public class InspectionCommandService implements InspectTextUseCase, InspectDocu
         ContentChannel channel = command.channel() == null ? ContentChannel.TEXT : command.channel();
         String content = command.content() == null ? "" : command.content();
 
+        // 2. 解析目標防護策略並執行共用的分層偵測、處置決策與去敏稽核管線
         PolicyGottenResult policy = resolvePolicy(command.policyId());
         InspectionOutcome outcome = inspectPreparedContent(
             policy,
@@ -172,6 +174,8 @@ public class InspectionCommandService implements InspectTextUseCase, InspectDocu
             inspectionId,
             now
         );
+
+        // 3. 透過 Assembler 組裝純文字掃描完成結果 DTO
         return inspectionDtoAssembler.toTextInspectedResult(
             outcome.inspectionId(),
             outcome.action(),
@@ -194,6 +198,7 @@ public class InspectionCommandService implements InspectTextUseCase, InspectDocu
      */
     @Override
     public DocumentInspectedResult execute(InspectDocumentCommand command) {
+        // 1. 驗證命令與原始檔案位元組非空，並初始化檢查識別碼與輸入管道
         Objects.requireNonNull(command, "command must not be null");
         if (command.rawContent() == null || command.rawContent().length == 0) {
             throw new DocumentExtractionException(Reason.EMPTY_DOCUMENT, "Uploaded document must not be empty");
@@ -203,7 +208,7 @@ public class InspectionCommandService implements InspectTextUseCase, InspectDocu
         Instant now = Instant.now();
         ContentChannel channel = command.channel() == null ? ContentChannel.DOCUMENT : command.channel();
 
-        // 先載入策略；若策略停用則直接短路放行，省去檔案解析與解壓縮開銷
+        // 2. 先載入策略；若策略停用則直接短路放行，省去檔案解析與解壓縮開銷
         PolicyGottenResult policy = resolvePolicy(command.policyId());
         InspectionOutcome outcome;
         if (!policy.enabled()) {
@@ -218,7 +223,7 @@ public class InspectionCommandService implements InspectTextUseCase, InspectDocu
                 now
             );
         } else {
-            // 依 Magic Bytes 辨識真實格式並抽取純文字（內含大檔與 ZIP Bomb 防護）
+            // 3. 透過 Apache Tika 依 Magic Bytes 辨識真實 MIME 並安全抽取純文字（含大檔與 ZIP Bomb 防護）
             ExtractedContentGottenResult extracted = contentExtractorPort.extract(
                 command.rawContent(),
                 command.fileName()
@@ -227,6 +232,7 @@ public class InspectionCommandService implements InspectTextUseCase, InspectDocu
                 ? FALLBACK_BINARY_MIME
                 : extracted.detectedMimeType();
 
+            // 4. 針對抽取後之純文字執行分層偵測、四段門檻決策與去敏稽核落盤
             outcome = inspectPreparedContent(
                 policy,
                 channel,
@@ -238,6 +244,8 @@ public class InspectionCommandService implements InspectTextUseCase, InspectDocu
                 now
             );
         }
+
+        // 5. 透過 Assembler 組裝含原始檔名與真實 MIME 之文件掃描完成結果 DTO
         return inspectionDtoAssembler.toDocumentInspectedResult(
             outcome.inspectionId(),
             command.fileName(),
@@ -258,11 +266,13 @@ public class InspectionCommandService implements InspectTextUseCase, InspectDocu
      * @throws PolicyNotFoundException 當指定策略不存在或系統未配置預設啟用策略時拋出
      */
     private PolicyGottenResult resolvePolicy(PolicyId policyId) {
+        // 若呼叫端明確指定策略識別碼，則嚴格檢索該策略（查無時直接回傳 404 對應例外）
         if (policyId != null) {
             return policyRepositoryPort.findById(policyId)
                 .orElseThrow(() -> new PolicyNotFoundException(
                     "DLP policy not found: " + policyId.value()));
         }
+        // 未指定策略時回退載入系統預設啟用策略
         return policyRepositoryPort.findDefaultPolicy()
             .orElseThrow(() -> new PolicyNotFoundException("No default enabled DLP policy configured"));
     }
@@ -278,7 +288,7 @@ public class InspectionCommandService implements InspectTextUseCase, InspectDocu
      * @param traceId          外部追蹤識別碼
      * @param inspectionId     本次檢查識別碼
      * @param now              掃描時間戳記
-     * @return 掃描檢查執行結果 DTO
+     * @return 內部彙整之掃描執行結果（供純文字／文件入口各自組裝為專屬寫入結果 DTO）
      */
     private InspectionOutcome inspectPreparedContent(
         PolicyGottenResult policy,
@@ -290,6 +300,7 @@ public class InspectionCommandService implements InspectTextUseCase, InspectDocu
         InspectionId inspectionId,
         Instant now
     ) {
+        // 1. 策略停用或待檢內容為空時短路直接放行，不觸發任何偵測器與稽核落盤
         String safeContent = content == null ? "" : content;
         if (!policy.enabled() || safeContent.isEmpty()) {
             return new InspectionOutcome(
@@ -303,11 +314,11 @@ public class InspectionCommandService implements InspectTextUseCase, InspectDocu
             );
         }
 
-        // 執行分層偵測管線（L1 確定性偵測 -> 視條件進入 L2 本地 AI 辨識）
+        // 2. 執行分層偵測管線（L1 確定性偵測 -> 視條件進入 L2 本地 AI 辨識）
         List<DetectionFindingGottenResult> allFindings = runLayeredDetection(safeContent, policy, enableL2AiCheck);
         RiskThreshold threshold = policy.riskThreshold();
 
-        // 過濾未達告警門檻之低風險候選項目，並依文本出現位置與信心分數降冪排序
+        // 3. 過濾未達告警門檻之低風險候選項目，並依文本出現位置升冪、信心分數降冪排序
         List<DetectionFindingGottenResult> actionableFindings = allFindings.stream()
             .filter(finding -> finding.score().value() >= threshold.auditThreshold())
             .sorted(Comparator.comparingInt((DetectionFindingGottenResult f) -> f.span().startIndex())
@@ -319,11 +330,11 @@ public class InspectionCommandService implements InspectTextUseCase, InspectDocu
             .max()
             .orElse(0.0);
 
-        // 依據最高風險分數決定處置動作，並產出對應之處置後文字內容
+        // 4. 依據最高風險分數決定最終處置動作，並產出對應之處置後文字內容
         DispositionAction action = decideDisposition(policy, highestScore);
         String processedContent = applyDisposition(action, safeContent, actionableFindings, policy, traceId);
 
-        // 針對所有非放行事件寫入去敏稽核紀錄（放行事件不落盤，避免製造稽核噪音）
+        // 5. 針對所有非放行事件寫入去敏稽核紀錄（放行事件不落盤，避免製造稽核噪音）
         if (action != DispositionAction.ALLOW) {
             auditRecorderPort.record(inspectionDtoAssembler.toAuditCommand(
                 inspectionId,
@@ -349,6 +360,17 @@ public class InspectionCommandService implements InspectTextUseCase, InspectDocu
         );
     }
 
+    /**
+     * 純文字與文件掃描管線共用之內部彙整結果載體（僅於服務內部傳遞，不對外暴露）。
+     *
+     * @param inspectionId     本次檢查唯一識別碼
+     * @param action           最終決策之處置動作
+     * @param highestScore     達標命中項目之最高信心分數
+     * @param findings         達告警門檻之去敏命中明細清單
+     * @param processedContent 處置後文字內容（{@code BLOCK} 時為 {@code null}）
+     * @param detectedMimeType 實際偵測之 MIME 類型
+     * @param inspectedAt      掃描完成時間（UTC）
+     */
     private record InspectionOutcome(
         InspectionId inspectionId,
         DispositionAction action,

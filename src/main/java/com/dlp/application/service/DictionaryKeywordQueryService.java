@@ -47,12 +47,16 @@ public class DictionaryKeywordQueryService implements GetDictionaryKeywordUseCas
      *
      * @param query 單筆查詢物件
      * @return 單筆敏感詞彙唯讀視圖
+     * @throws NullPointerException               當 {@code query} 或 {@code keywordId} 為 {@code null} 時拋出
      * @throws DictionaryKeywordNotFoundException 當查無指定詞彙時拋出
      */
     @Override
     public DictionaryKeywordGottenView execute(GetDictionaryKeywordQuery query) {
+        // 1. 驗證查詢條件與目標詞彙識別碼非空
         Objects.requireNonNull(query, "query must not be null");
         Objects.requireNonNull(query.keywordId(), "keywordId must not be null");
+
+        // 2. 自儲存庫讀取單筆詞彙，查無資料時拋出業務例外（對應 HTTP 404）並轉為唯讀視圖
         DictionaryKeywordGottenResult found = repositoryPort.findById(query.keywordId())
                 .orElseThrow(() -> new DictionaryKeywordNotFoundException(
                         "Dictionary keyword not found: " + query.keywordId().value()));
@@ -62,14 +66,17 @@ public class DictionaryKeywordQueryService implements GetDictionaryKeywordUseCas
     /**
      * 依複合條件檢索敏感詞典清單唯讀投影視圖。
      *
-     * @param query 複合檢索條件物件
+     * @param query 複合檢索條件物件（為 {@code null} 時查詢全量詞典）
      * @return 敏感詞典清單投影視圖
      */
     @Override
     public DictionaryKeywordSearchedView execute(ListDictionaryKeywordQuery query) {
+        // 1. 若未傳入篩選條件則建立預設全量查詢物件
         ListDictionaryKeywordQuery effectiveQuery = query == null
                 ? new ListDictionaryKeywordQuery(false, null, null)
                 : query;
+
+        // 2. 透過持久化埠執行複合條件檢索，並由 Assembler 組裝清單投影視圖
         DictionaryKeywordSearchedResult searched = repositoryPort.search(effectiveQuery);
         return assembler.toSearchedView(searched);
     }

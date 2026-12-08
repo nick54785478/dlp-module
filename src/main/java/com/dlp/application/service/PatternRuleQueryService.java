@@ -58,12 +58,16 @@ public class PatternRuleQueryService
      *
      * @param query 單筆正則規則查詢物件
      * @return 正則規則唯讀投影視圖
+     * @throws NullPointerException         當 {@code query} 或 {@code ruleId} 為 {@code null} 時拋出
      * @throws PatternRuleNotFoundException 當查無指定規則時拋出
      */
     @Override
     public PatternRuleGottenView execute(GetPatternRuleQuery query) {
+        // 1. 驗證必要識別碼參數
         Objects.requireNonNull(query, "query must not be null");
         Objects.requireNonNull(query.ruleId(), "ruleId must not be null");
+
+        // 2. 查詢規則明細（查無時拋出 404 對應例外）並交由 Assembler 轉為唯讀視圖
         PatternRuleGottenResult found = patternRuleRepositoryPort.findById(query.ruleId())
                 .orElseThrow(() -> new PatternRuleNotFoundException(
                         "Pattern rule not found: " + query.ruleId().value()));
@@ -73,14 +77,17 @@ public class PatternRuleQueryService
     /**
      * 依複合條件檢索正則規則清單投影視圖。
      *
-     * @param query 複合檢索條件物件
+     * @param query 複合檢索條件物件（為 {@code null} 時回傳全部規則）
      * @return 正則規則清單投影視圖
      */
     @Override
     public PatternRuleSearchedView execute(ListPatternRuleQuery query) {
+        // 1. 補齊空查詢為全量條件
         ListPatternRuleQuery effectiveQuery = query == null
                 ? new ListPatternRuleQuery(false, null, null, null)
                 : query;
+
+        // 2. 執行條件檢索並轉換為清單投影視圖
         PatternRuleSearchedResult searched = patternRuleRepositoryPort.search(effectiveQuery);
         return patternRuleDtoAssembler.toSearchedView(searched);
     }
@@ -92,6 +99,7 @@ public class PatternRuleQueryService
      */
     @Override
     public PatternValidatorSearchedView execute() {
+        // 透過熱重載／探索出站埠取得所有已註冊驗證器描述，並組裝為唯讀清單視圖
         return patternRuleDtoAssembler.toValidatorSearchedView(
                 patternRuleReloaderPort.listAvailableValidators());
     }

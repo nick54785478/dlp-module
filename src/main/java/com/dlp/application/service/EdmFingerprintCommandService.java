@@ -206,19 +206,24 @@ public class EdmFingerprintCommandService
      * 更新既有 EDM 指紋之資料集分類、外部識別鍵、去敏提示、備註與啟停狀態並立即熱重載。
      *
      * @param command 更新指紋命令物件
-     * @return 更新完成之指紋結果 DTO
+     * @return 更新完成之指紋結果 DTO（不含明文）
+     * @throws NullPointerException            當 {@code command} 或 {@code fingerprintId} 為 {@code null} 時拋出
+     * @throws IllegalArgumentException        當 {@code datasetName} 為空或空白時拋出
      * @throws EdmFingerprintNotFoundException 當查無指定識別碼時拋出
      */
     @Override
     public EdmFingerprintUpdatedResult execute(UpdateEdmFingerprintCommand command) {
+        // 1. 驗證必要識別碼並正規化資料集名稱（去空白並統一大寫）
         Objects.requireNonNull(command, "command must not be null");
         Objects.requireNonNull(command.fingerprintId(), "fingerprintId must not be null");
         String datasetName = requireNonBlank(command.datasetName(), "datasetName").toUpperCase(Locale.ROOT);
 
+        // 2. 載入既有指紋條目（查無時拋出 404 對應例外），保留不可變之 fingerprintHash 與 builtIn 標記
         EdmFingerprintGottenResult existing = repositoryPort.findById(command.fingerprintId())
             .orElseThrow(() -> new EdmFingerprintNotFoundException(
                 "EDM fingerprint not found: " + command.fingerprintId().value()));
 
+        // 3. 組裝更新寫入命令、落盤並立即熱重載線上 BloomFilter 快照，再回傳更新完成 DTO
         SaveEdmFingerprintCommand toUpdate = new SaveEdmFingerprintCommand(
             existing.fingerprintId(),
             existing.fingerprintHash(),
@@ -239,11 +244,13 @@ public class EdmFingerprintCommandService
      * 刪除自訂 EDM 指紋並立即熱重載；系統啟動預載種子條目不可硬刪除。
      *
      * @param command 刪除指紋命令物件
+     * @throws NullPointerException            當 {@code command} 或 {@code fingerprintId} 為 {@code null} 時拋出
      * @throws EdmFingerprintNotFoundException 當查無指定識別碼時拋出
      * @throws IllegalArgumentException        當嘗試刪除系統預載種子條目時拋出
      */
     @Override
     public void execute(DeleteEdmFingerprintCommand command) {
+        // 1. 驗證必要識別碼並載入目標條目（查無時拋出 404 對應例外）
         Objects.requireNonNull(command, "command must not be null");
         Objects.requireNonNull(command.fingerprintId(), "fingerprintId must not be null");
 
@@ -251,31 +258,50 @@ public class EdmFingerprintCommandService
             .orElseThrow(() -> new EdmFingerprintNotFoundException(
                 "EDM fingerprint not found: " + command.fingerprintId().value()));
 
+        // 2. 保護系統預載種子條目（builtIn=true 禁止硬刪除，應改以 PUT 停用）
         if (existing.builtIn()) {
             throw new IllegalArgumentException(
                 "Built-in EDM fingerprint cannot be deleted; disable it via PUT instead: "
                     + existing.fingerprintId().value());
         }
 
+        // 3. 刪除自訂指紋並立即熱重載線上 BloomFilter 快照
         repositoryPort.deleteById(existing.fingerprintId());
         reloaderPort.reload(repositoryPort.findAllEnabled());
     }
 
+    /**
+     * 解析單筆指紋輸入並落實零明文安全護欄（{@code fingerprintHash} 與 {@code rawValue} 嚴格二擇一）。
+     * <p>
+     * 若提供 {@code fingerprintHash} 則驗證並正規化為 64 碼小寫十六進位字串；
+     * 若提供 {@code rawValue} 則須系統已開啟 {@code dlp.edm.allow-raw-import=true}，
+     * 並於記憶體中即刻計算加鹽 SHA-256 指紋與不可逆去敏提示後隨即丟棄明文。
+     *
+     * @param fingerprintHash 呼叫端預先計算之 64 碼指紋（與 {@code rawValue} 互斥）
+     * @param rawValue        選配原始值明文（僅於開啟 {@code allow-raw-import} 時允許）
+     * @param requestedHint   呼叫端自訂之去敏提示（選填，為空時由系統自動產出）
+     * @return 解析完成之 64 碼指紋與不可逆去敏提示
+     * @throws IllegalArgumentException 當同時提供／皆未提供、未開放原值匯入或指紋格式不合法時拋出
+     */
     private ResolvedInput resolveFingerprintInput(String fingerprintHash, String rawValue, String requestedHint) {
         boolean hasHash = fingerprintHash != null && !fingerprintHash.isBlank();
         boolean hasRaw = rawValue != null && !rawValue.isBlank();
+        // 強制二擇一，避免呼叫端混傳造成語意模糊
         if (hasHash == hasRaw) {
             throw new IllegalArgumentException(
                 "Provide exactly one of 'fingerprintHash' or 'rawValue'");
         }
+        // 模式 A（正式環境推薦）：直接使用上游離線算妥之 64 碼預雜湊指紋
         if (hasHash) {
             String normalizedHash = hasherPort.normalizePrehashed(fingerprintHash);
             return new ResolvedInput(normalizedHash, normalizeOptional(requestedHint));
         }
+        // 模式 B（受控測試／內網選配）：須明確開啟安全開關才允許即時雜湊
         if (!hasherPort.isRawImportAllowed()) {
             throw new IllegalArgumentException(
                 "Raw value EDM import is disabled (dlp.edm.allow-raw-import=false); supply 64-hex 'fingerprintHash' instead");
         }
+        // 於記憶體即刻單向加鹽雜湊並補齊不可逆去敏提示，絕不保留或回傳原文
         String computedHash = hasherPort.hashRawValue(rawValue);
         String hint = normalizeOptional(requestedHint);
         if (hint == null) {
@@ -284,6 +310,14 @@ public class EdmFingerprintCommandService
         return new ResolvedInput(computedHash, hint);
     }
 
+    /**
+     * 檢核必要字串欄位不得為 {@code null} 或空白，並回傳去除前後空白之正規化字串。
+     *
+     * @param value     待檢核字串
+     * @param fieldName 欄位名稱（供錯誤訊息定位用）
+     * @return 去除前後空白之非空字串
+     * @throws IllegalArgumentException 當字串為 {@code null} 或僅含空白時拋出
+     */
     private static String requireNonBlank(String value, String fieldName) {
         if (value == null || value.isBlank()) {
             throw new IllegalArgumentException(fieldName + " must not be null or blank");
@@ -291,14 +325,32 @@ public class EdmFingerprintCommandService
         return value.trim();
     }
 
+    /**
+     * 正規化選填字串欄位：若為 {@code null} 或僅含空白則轉為 {@code null}，否則去除前後空白。
+     *
+     * @param value 選填字串
+     * @return 正規化後字串或 {@code null}
+     */
     private static String normalizeOptional(String value) {
         return (value == null || value.isBlank()) ? null : value.trim();
     }
 
+    /**
+     * 正規化管理備註欄位：將 {@code null} 轉為空字串並去除前後空白。
+     *
+     * @param description 原始備註字串（可為 {@code null}）
+     * @return 正規化後之非空備註字串
+     */
     private static String normalizeDescription(String description) {
         return description == null ? "" : description.trim();
     }
 
+    /**
+     * 指紋輸入解析完成之內部不可變資料載體（僅含不可逆雜湊指紋與去敏提示，不含明文）。
+     *
+     * @param fingerprintHash 64 碼小寫 Salted SHA-256 指紋
+     * @param maskedHint      不可逆去敏顯示提示（可為 {@code null}）
+     */
     private record ResolvedInput(String fingerprintHash, String maskedHint) {
     }
 }

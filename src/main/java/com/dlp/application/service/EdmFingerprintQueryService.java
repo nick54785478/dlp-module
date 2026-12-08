@@ -49,14 +49,17 @@ public class EdmFingerprintQueryService implements GetEdmFingerprintUseCase, Lis
      * 依指紋識別碼查詢單筆 EDM 指紋明細視圖。
      *
      * @param query 單筆指紋查詢物件
-     * @return 單筆指紋投影視圖
+     * @return 單筆指紋投影視圖（僅含 64 碼指紋與去敏中繼資料，不含明文）
+     * @throws NullPointerException            當 {@code query} 或 {@code fingerprintId} 為 {@code null} 時拋出
      * @throws EdmFingerprintNotFoundException 當查無指定指紋識別碼時拋出
      */
     @Override
     public EdmFingerprintGottenView execute(GetEdmFingerprintQuery query) {
+        // 1. 驗證必要識別碼參數
         Objects.requireNonNull(query, "query must not be null");
         Objects.requireNonNull(query.fingerprintId(), "fingerprintId must not be null");
 
+        // 2. 讀取單筆指紋資料（查無時拋出 404 對應例外）並轉為唯讀投影視圖
         EdmFingerprintGottenResult result = repositoryPort.findById(query.fingerprintId())
                 .orElseThrow(() -> new EdmFingerprintNotFoundException(
                         "EDM fingerprint not found: " + query.fingerprintId().value()));
@@ -66,16 +69,25 @@ public class EdmFingerprintQueryService implements GetEdmFingerprintUseCase, Lis
     /**
      * 依啟用狀態、資料集分類與關鍵字分頁檢索 EDM 指紋庫。
      *
-     * @param query 複合分頁查詢物件
+     * @param query 複合分頁查詢物件（為 {@code null} 時套用預設第 0 頁、每頁 20 筆）
      * @return 分頁檢索投影視圖
      */
     @Override
     public EdmFingerprintSearchedView execute(ListEdmFingerprintQuery query) {
+        // 1. 正規化分頁邊界（負頁碼歸零、每頁筆數限制於 1 ~ MAX_PAGE_SIZE）
         ListEdmFingerprintQuery normalized = normalizeQuery(query);
+
+        // 2. 執行分頁條件檢索並交由 Assembler 組裝唯讀投影視圖
         EdmFingerprintSearchedResult searched = repositoryPort.search(normalized);
         return dtoAssembler.toSearchedView(searched);
     }
 
+    /**
+     * 防禦性正規化 EDM 分頁檢索條件，確保頁碼非負且單頁筆數不超過系統安全上限。
+     *
+     * @param query 原始分頁查詢條件（可為 {@code null}）
+     * @return 正規化後之安全查詢條件物件
+     */
     private static ListEdmFingerprintQuery normalizeQuery(ListEdmFingerprintQuery query) {
         if (query == null) {
             return new ListEdmFingerprintQuery(false, null, null, 0, DEFAULT_PAGE_SIZE);
